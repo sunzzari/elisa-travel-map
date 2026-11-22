@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-11-22
+
+- `10:52am` **Calendar scrolls to the last day** - Elisa: "why cant i see the whole trip dates or scroll to the right?" The calendar grid was only as wide as its panel and cut off the later days (Vienna 2026 stopped at Dec 31). It now takes the full width of all its day columns and the panel scrolls sideways to the last day. The Morning / Midday / Evening labels stay pinned on the left while you scroll. Laptop and phone layouts both checked.
+
 ## 2026-11-08
 
 - `8:59am` **Packing: add an item, change a bag** - Elisa: "also make an option to add something" and "or select/change a bag". **+ Add an item** opens a form (name, who packs it, category, optional bag; who and category are required, never guessed) and creates a Trip Packing row for this trip only via `POST /api/packing` (both boxes unchecked; the Master Packing List is not changed). The Bag cell is now a dropdown on every row (under the name on phones) that saves the Compartment to Notion; an item already in two bags keeps that pair as a choice.

@@ -59,7 +59,7 @@ export default function TripCalendar({ plan, matches, selectedDate, onSelectDate
 
   return (
     <div className="px-3 py-3">
-      <div className="grid gap-px overflow-hidden rounded-lg bg-white/10" style={{ gridTemplateColumns: cols }}>
+      <div className="grid w-max gap-px overflow-clip rounded-lg bg-white/10" style={{ gridTemplateColumns: cols }}>
         {/* Day headers: tap to put that day on the map, tap again for all. */}
         <div className="sticky left-0 z-10 bg-gray-950" />
         {plan.days.map(d => {
