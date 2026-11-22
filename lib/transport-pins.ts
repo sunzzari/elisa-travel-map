@@ -1,5 +1,6 @@
 import type { BranchPin } from './saved-pins'
 import type { Coordinates, TripItem } from './types'
+import { LOOKUP_CACHE_SECONDS } from './place-lookup'
 
 /**
  * Where a flight or train goes on the map: a pin where it LEAVES and a pin
@@ -47,7 +48,7 @@ async function airport(code: string): Promise<{ name: string; pin: Coordinates }
   if (gap < 1100) await wait(1100 - gap)
   lastNominatim = Date.now()
   const url = `https://nominatim.openstreetmap.org/search?format=json&limit=3&q=${encodeURIComponent(`${code} airport`)}`
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000), cache: 'no-store' })
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000), next: { revalidate: LOOKUP_CACHE_SECONDS } })
   if (!res.ok) return null
   const hit = ((await res.json()) as any[]).find(r => r.type === 'aerodrome')
   return hit ? { name: `${String(hit.display_name).split(',')[0]} (${code})`, pin: { lat: +(+hit.lat).toFixed(6), lng: +(+hit.lon).toFixed(6) } } : null
@@ -67,7 +68,7 @@ export function airportCodes(text: string): string[] {
 
 async function photon(params: Record<string, string>): Promise<any[]> {
   const url = `https://photon.komoot.io/api/?${new URLSearchParams(params)}`
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000), cache: 'no-store' })
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000), next: { revalidate: LOOKUP_CACHE_SECONDS } })
   return res.ok ? ((await res.json()).features ?? []) : []
 }
 

@@ -69,12 +69,16 @@ export interface PlaceArea {
 
 // MARK: - HTTP
 
+/** A day, the same wait as a failed pin's retry. Only a 200 is kept, so a timeout is retried next time. */
+export const LOOKUP_CACHE_SECONDS = 24 * 60 * 60
+
 async function getJSON(url: string): Promise<any | null> {
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT },
       signal: AbortSignal.timeout(8000),
-      cache: 'no-store',
+      // Pages that refresh on a timer call this; a no-store fetch there stops the refresh for good.
+      next: { revalidate: LOOKUP_CACHE_SECONDS },
     })
     return res.ok ? await res.json() : null
   } catch {
