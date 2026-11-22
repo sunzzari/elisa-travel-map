@@ -22,18 +22,34 @@ export function formatDistance(km: number): string {
   return `${km.toFixed(1)}km`
 }
 
+// Flight and train pins sit on the station or airport from the booking, and their
+// names ("Train: Salzburg to Vienna") are not places, so they open at the pin.
+const PIN_ONLY_TYPES = new Set(['Flight', 'Train'])
+
+/**
+ * What Google Maps searches for: the place's name plus its street address (or its
+ * city when there is none). Never the Venue field: in Vienna 2026 Venue holds the
+ * street and district ("Herrengasse, Innere Stadt" for Cafe Central), so searching
+ * it opened a street instead of the place (Elisa, 2026-11-22).
+ */
+function placeQuery(item: TripItem): string | null {
+  if (PIN_ONLY_TYPES.has(item.type ?? '') && item.coordinates) return null
+  const name = item.name.replace(/\s*\([^)]*\)/g, '').trim() || item.name
+  return [name, item.address || item.legCity].filter(Boolean).join(', ')
+}
+
 export function mapsUrl(item: TripItem, origin?: UserLocation | null): string {
-  if (origin && item.coordinates) {
+  const query = placeQuery(item)
+  const pin = item.coordinates ? `${item.coordinates.lat},${item.coordinates.lng}` : null
+  if (origin && (query || pin)) {
+    // An address gives Google the place itself; without one, the pin is the surer end.
+    const destination = query && (item.address || !pin) ? encodeURIComponent(query) : pin
     return (
       `https://www.google.com/maps/dir/?api=1` +
       `&origin=${origin.lat},${origin.lng}` +
-      `&destination=${item.coordinates.lat},${item.coordinates.lng}` +
+      `&destination=${destination}` +
       `&travelmode=walking`
     )
   }
-  if (item.coordinates) {
-    const query = encodeURIComponent(`${item.venue || item.name}, ${item.legCity}`)
-    return `https://www.google.com/maps/search/?api=1&query=${query}&query_location=${item.coordinates.lat},${item.coordinates.lng}`
-  }
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name} ${item.legCity}`)}`
+  return `https://www.google.com/maps/search/?api=1&query=${query ? encodeURIComponent(query) : pin}`
 }

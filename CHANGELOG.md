@@ -4,6 +4,7 @@ Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.m
 
 ## 2026-11-22
 
+- `11:22am` **Open in Maps finds the place again** - Elisa: "the 'open in google maps' for vienna is broken. it is not linked correctly". The pin popup's Open in Maps / Directions button searched Google for the Venue field first, and in Vienna 2026 Venue holds the street and district ("Herrengasse, Innere Stadt" for Cafe Central), so it opened a street, not the place. It now searches the place's name (bracketed notes dropped) plus its street address, or its city when there is none; Directions uses the same when there is an address. Flight and train pins still open at their station or airport pin. The unused `query_location` parameter is gone. Shared map, so Elisa's Map gets the same fix.
 - `10:52am` **Calendar scrolls to the last day** - Elisa: "why cant i see the whole trip dates or scroll to the right?" The calendar grid was only as wide as its panel and cut off the later days (Vienna 2026 stopped at Dec 31). It now takes the full width of all its day columns and the panel scrolls sideways to the last day. The Morning / Midday / Evening labels stay pinned on the left while you scroll. Laptop and phone layouts both checked.
 
 ## 2026-11-08
