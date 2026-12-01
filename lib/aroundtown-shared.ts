@@ -62,7 +62,7 @@ export const RESTAURANT_LOCATIONS = [
   'Denver', 'East Bay', 'Hong Kong', 'Joshua Tree', 'Koh Samui', 'LA', 'LA / OC', 'LA / SF',
   'Marin', 'Maui', 'Napa', 'NYC', 'OC', 'OC / San Diego', 'Paris', 'San Diego', 'SF', 'SF / LA',
   'SF / Marin', 'SF / Napa', 'Singapore', 'Vancouver', 'Tuscany', 'Burgundy', 'Sardinia',
-  'Liguria', 'Park City', 'Chengdu', 'Shanghai', 'Vienna',
+  'Liguria', 'Park City', 'Chengdu', 'Shanghai', 'Vienna', 'Tokyo', 'Mexico City',
 ]
 
 /** Been there is a fact, so it wins over a Want to Try tick left on. */

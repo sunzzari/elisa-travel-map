@@ -63,6 +63,8 @@ export interface NewPlace extends PlacePatch {
   neighborhood?: string
   /** Restaurants: one of RESTAURANT_LOCATIONS. Activities: free text. */
   location?: string
+  /** Restaurants only: Good For tags, which must already exist in the table (the caller checks). */
+  goodFor?: string[]
 }
 
 export class PlaceInputError extends Error {}
@@ -132,6 +134,13 @@ export function parseNewPlace(body: any): NewPlace {
       throw new PlaceInputError('location must be one of the Restaurant Guide options')
     }
     place.location = location
+  }
+  if ('goodFor' in body) {
+    const tags = body.goodFor
+    if (!Array.isArray(tags) || tags.length > 30 || tags.some((t: unknown) => typeof t !== 'string' || !t.trim() || t.length > 60 || t.includes(','))) {
+      throw new PlaceInputError('goodFor must be a list of up to 30 tag names')
+    }
+    place.goodFor = tags.map((t: string) => t.trim())
   }
   return place
 }
@@ -258,6 +267,7 @@ export async function createPlace(notion: Client, place: NewPlace): Promise<{ id
   if (place.kind === 'restaurant') {
     if (place.neighborhood !== undefined) props['Neighborhood'] = text(place.neighborhood)
     if (place.location) props['Location'] = { select: { name: place.location } }
+    if (place.goodFor?.length) props['Good For'] = { multi_select: place.goodFor.map(name => ({ name })) }
   } else {
     if (place.location !== undefined) props['Location'] = text(place.location)
     // Same defaults the phone uses for a new activity.

@@ -222,6 +222,10 @@ export const AWAY_AREAS: Record<string, AwayArea> = {
   // Vienna was added in Notion for the 2026 trip without a row here, so its 22
   // places could never be pinned (found 2026-10-25).
   'vienna': { city: 'Vienna, Austria', lat: 48.208, lng: 16.373, radiusKm: 25 },
+  // Tokyo and Mexico City were added in Notion without a row here either, so
+  // their rows could not be pinned or added (found 2026-11-30, 15 rows).
+  'tokyo': { city: 'Tokyo, Japan', lat: 35.68, lng: 139.76, radiusKm: 40 },
+  'mexico city': { city: 'Mexico City, Mexico', lat: 19.43, lng: -99.13, radiusKm: 30 },
 }
 
 /** The travel area a Location names, or null (LA and Bay Locations are not travel areas). */
