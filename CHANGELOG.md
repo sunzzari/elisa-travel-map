@@ -2,6 +2,11 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-11-30
+
+- **Tokyo and Mexico City restaurants can be added and pinned** - Both are Restaurant Guide Locations in Notion but had no area on the server, so an add was refused and an address saved with no pin. They were all 15 rows on the address sweeper's 2026-11-30 list. Each now has an area (Tokyo 40 km, Mexico City 30 km), checked locally: a Tokyo pin inside the area saves, a Paris pin on a Tokyo row is refused.
+- **An add can carry its Good For tags** - `POST /api/places` takes `goodFor`, so the Sunzzari app and the shared Claude/Gemini add command save a whole restaurant in one call.
+
 ## 2026-11-22
 
 - `11:30am` **A new address no longer freezes a page** - Elisa's Rosewood Schloss Fuschl spa and tea (Vienna 2026, Reservation Pending) did not appear on the map. When a trip item or Around Town place has an address but no saved pin, the page looks it up on OpenStreetMap while it refreshes. That lookup was marked "never cache", which Next.js does not allow on a page that refreshes on a timer, so every refresh failed and the page kept showing its old copy (Vienna itinerary and /around-town, Vercel logs 2026-11-22). The free lookups (OpenStreetMap, US Census, airport search) now keep their answer for a day, so the refresh completes and the pin is saved as before. Same lookups feed the Sunzzari app's trip pins and Around Town, so the phone gets the fix with no app release. Still free only, no Google.
