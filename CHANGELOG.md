@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-12-02
+
+- **Elisa's portal sign-in also opens the map** - Elisa: "put all of those at the same web address personal.elisafazzari.com with one password". The map now also accepts the sign-in from personal.elisafazzari.com (cookie `ef_portal`, checked in `lib/portal-auth.ts` with `PORTAL_SECRET`) for viewing and editing. On the new map.elisafazzari.com address, a signed-out browser goes to the portal sign-in. Nothing else changes: the travel map password, its /login page, elisa-travel-map.vercel.app and the Sunzzari app's keys all work as before.
+
 ## 2026-11-30
 
 - **Tokyo and Mexico City restaurants can be added and pinned** - Both are Restaurant Guide Locations in Notion but had no area on the server, so an add was refused and an address saved with no pin. They were all 15 rows on the address sweeper's 2026-11-30 list. Each now has an area (Tokyo 40 km, Mexico City 30 km), checked locally: a Tokyo pin inside the area saves, a Paris pin on a Tokyo row is refused.
