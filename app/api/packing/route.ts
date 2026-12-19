@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { authorize } from '@/lib/edit-auth'
 import { notionFor } from '@/lib/places-write'
 import { parsePackingItem, TRIP_PACKING_DATABASE_ID, TRAVEL_PLANNING_DATABASE_ID } from '@/lib/notion'
+import { POUCHES } from '@/lib/packing'
 
 // Option lists are the Trip Packing schema's own; anything else is refused
 // rather than coined as a new Notion option.
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
   if (!CATEGORIES.includes(body?.category)) return NextResponse.json({ error: 'Pick a category' }, { status: 400 })
   const bags: string[] = Array.isArray(body?.compartments) ? body.compartments : []
   if (bags.some(b => !BAGS.includes(b))) return NextResponse.json({ error: 'Unknown bag' }, { status: 400 })
+  const pouch = typeof body?.pouch === 'string' ? body.pouch : ''
+  if (pouch && !POUCHES.includes(pouch)) return NextResponse.json({ error: 'Unknown pouch' }, { status: 400 })
 
   const tripId = typeof body?.tripId === 'string' ? body.tripId : ''
   try {
@@ -52,6 +55,7 @@ export async function POST(request: Request) {
         Category: { select: { name: body.category } },
         Who: { select: { name: body.who } },
         Compartment: { multi_select: bags.map(b => ({ name: b })) },
+        ...(pouch ? { Pouch: { select: { name: pouch } } } : {}),
         'Elisa packed': { checkbox: false },
         'Cathy packed': { checkbox: false },
         Trip: { relation: [{ id: tripId }] },

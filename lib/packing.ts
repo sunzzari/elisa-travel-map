@@ -10,6 +10,9 @@ import type { PackingItem } from './types'
 
 export type Packer = 'Elisa' | 'Cathy'
 
+// The Notion `Pouch` select options, in Notion's order (Master and Trip Packing).
+export const POUCHES = ['Liquids', 'Tech', 'Staples', 'Staples Flying', 'First Aid Staples', 'First Aid All', 'Carry-On Suitcase', 'Snacks']
+
 export function stillToPack(item: PackingItem, person: Packer): boolean {
   const own = person === 'Elisa' ? item.elisaPacked : item.cathyPacked
   if (item.who === 'Each') return !own

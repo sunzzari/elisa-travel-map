@@ -100,6 +100,8 @@ export interface PackingItem {
   category: string
   /** Where it goes: Backpack, Carry-On, Lole, Checked Bag, Wear, NA. */
   compartments: string[]
+  /** One of POUCHES in lib/packing.ts, or "" for an item that lives loose. */
+  pouch: string
   who: '' | 'Each' | 'Shared' | 'Elisa' | 'Cathy'
   elisaPacked: boolean
   cathyPacked: boolean
