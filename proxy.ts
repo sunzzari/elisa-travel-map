@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { hasSiteCookie, passwordMatches, sitePassword } from '@/lib/site-auth'
 import { notionKeyOpensOurTable } from '@/lib/edit-auth'
-import { hasPortalSession, portalLoginUrl } from '@/lib/portal-auth'
+import { canOpen, portalLoginUrl, portalPersonFor } from '@/lib/portal-auth'
 
 /**
  * The whole travel map sits behind one password (lib/site-auth.ts). Every
@@ -28,7 +28,8 @@ export async function proxy(request: NextRequest) {
   if (request.method === 'GET' && PHONE_READS_WITHOUT_KEY.some(re => re.test(pathname))) return NextResponse.next()
 
   if (hasSiteCookie(request.headers.get('cookie'))) return NextResponse.next()
-  if (await hasPortalSession(request)) return NextResponse.next()
+  const person = await portalPersonFor(request)
+  if (canOpen(person, 'map')) return NextResponse.next()
   if (passwordMatches(request.headers.get('x-edit-passcode'))) return NextResponse.next()
   const notionToken = request.headers.get('x-notion-token')
   if (notionToken && (await notionKeyOpensOurTable(notionToken))) return NextResponse.next()
@@ -39,7 +40,7 @@ export async function proxy(request: NextRequest) {
       { status: sitePassword() ? 401 : 503 }
     )
   }
-  const portal = portalLoginUrl(request)
+  const portal = portalLoginUrl(request, !!person)
   if (portal) return NextResponse.redirect(portal)
   const login = request.nextUrl.clone()
   login.pathname = '/login'

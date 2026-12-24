@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { hasSiteCookie } from './site-auth'
-import { portalCookieFromHeader, verifyPortalSession } from './portal-auth'
+import { canOpen, portalCookieFromHeader, portalPerson } from './portal-auth'
 
 /**
  * Editing Around Town writes to Notion from a public site, so every write and
@@ -73,7 +73,7 @@ export async function authorize(request: Request): Promise<{ caller: Caller } | 
   // Signed in to the site with the same password (lib/site-auth.ts): one
   // password to view and to edit.
   if (hasSiteCookie(request.headers.get('cookie'))) return { caller: { via: 'passcode' } }
-  if (await verifyPortalSession(portalCookieFromHeader(request.headers.get('cookie')))) {
+  if (canOpen(await portalPerson(portalCookieFromHeader(request.headers.get('cookie'))), 'map')) {
     return { caller: { via: 'passcode' } }
   }
 
