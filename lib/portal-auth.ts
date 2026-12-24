@@ -6,7 +6,7 @@ export const PORTAL_COOKIE = 'ef_portal'
 export const PORTAL_MAX_AGE_S = 30 * 24 * 60 * 60
 
 /** What one person's sign-in may open. 'jobs-beat' is the Jobs for Beat page alone. */
-export const SITES = ['home', 'jobs', 'jobs-beat', 'ms4', 'map', 'language', 'budget', 'family'] as const
+export const SITES = ['home', 'jobs', 'jobs-beat', 'ms4', 'map', 'language', 'budget', 'family', 'family-admin'] as const
 export type Site = (typeof SITES)[number]
 
 export type PortalPerson = { id: string; name: string; access: Site[] }
