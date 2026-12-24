@@ -11,9 +11,10 @@ import { usePasscode } from './PlaceEditing'
 import { groupDays, groupLegs, planDay, formatLongDate, todayInZone, isDone, type DayPlan, type PlannedItem } from '@/lib/day'
 import { buildPlan, groupOf, stopNumbers, GROUPS, ALL_GROUPS, type Group } from '@/lib/plan'
 import { haversineKm } from '@/lib/geo'
-import type { Trip, TripItem, ItemType, TripLeg, TripTask, PackingItem, Loaded } from '@/lib/types'
+import { ADDABLE_TYPES, type AddableType, type Trip, type TripItem, type ItemType, type TripLeg, type TripTask, type PackingItem, type Loaded } from '@/lib/types'
 import type { UserLocation } from '@/lib/geo'
-import { reservationTag, firstLine, laterLines, clockLabel, type ReservationTag } from '@/lib/row-text'
+import { reservationTag, cleanNotes, firstLine, clockLabel, type ReservationTag } from '@/lib/row-text'
+import { dayFrame } from '@/lib/frame'
 
 // Map-first day view.
 //
@@ -74,13 +75,30 @@ interface Props {
 
 const assignedOrBooked = (item: TripItem) => { const g = groupOf(item); return g === 'booked' || g === 'planned' }
 
+// One colour per day on the whole-trip map. Elisa, 2026-12-23: "A trip
+// overview, with places colored and grouped by day."
+const DAY_COLOURS = ['#F59E0B', '#3B82F6', '#10B981', '#EF4444', '#8B5CF6', '#06B6D4', '#F97316', '#EC4899', '#84CC16', '#14B8A6']
+
+// A place she looked up to see where it sits. It lives on this page only until
+// she saves it. Elisa, 2026-12-23: "It must not be saved until I tell it to."
+const PREVIEW_ID = 'lookup-preview'
+interface LookedUp { name: string; address: string; lat: number; lng: number }
+const SOLO_TYPES: { type: ItemType; label: string }[] = [
+  { type: 'Restaurant', label: 'Only restaurants' },
+  { type: 'Activity', label: 'Only activities' },
+]
+const popupLine = (item: TripItem) => firstLine(item.notes)
+const previewCardLine = (item: TripItem) => (item.id === PREVIEW_ID ? 'Not saved' : undefined)
+
 export default function ItineraryClient({ trip, items: loadedItems, legs: legRows, tasks, packing, apiKey }: Props) {
   // A status saved from the Plan tab shows at once; the page itself catches up
   // on its next 60s refresh. The saved row keeps the pin the page already had.
   const [saved, setSaved] = useState<Record<string, TripItem>>({})
+  const [added, setAdded] = useState<TripItem[]>([])
   const items = useMemo(
-    () => loadedItems.map(i => (saved[i.id] ? { ...i, ...saved[i.id], coordinates: saved[i.id].coordinates ?? i.coordinates } : i)),
-    [loadedItems, saved]
+    () => [...loadedItems, ...added.filter(a => !loadedItems.some(i => i.id === a.id))]
+      .map(i => (saved[i.id] ? { ...i, ...saved[i.id], coordinates: saved[i.id].coordinates ?? i.coordinates } : i)),
+    [loadedItems, saved, added]
   )
   const days = useMemo(() => groupDays(items), [items])
   const allDates = useMemo(() => days.map(d => d.dateString), [days])
@@ -188,6 +206,8 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   // toggling Restaurant filtered the pins and left the list showing everything.
   const q = query.trim().toLowerCase()
   const NEAR_KM = 5
+  // Search reads the notes the page shows, so a status stamp is never a match.
+  const shownNotes = useMemo(() => new Map(items.map(i => [i.id, cleanNotes(i.notes).toLowerCase()])), [items])
 
   // The filters that judge an item by what it IS, so they apply whether or not
   // it has a pin.
@@ -195,8 +215,8 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     !hiddenTypes.has((i.type ?? 'Other') as ItemType) &&
     !hiddenLegs.has(i.legCity) &&
     // Name, venue, address, type, leg and notes.
-    (!q || [i.name, i.venue, i.address, i.type ?? '', i.legCity, i.notes].some(f => f.toLowerCase().includes(q)))
-  ), [hiddenTypes, hiddenLegs, q])
+    (!q || [i.name, i.venue, i.address, i.type ?? '', i.legCity, shownNotes.get(i.id) ?? ''].some(f => f.toLowerCase().includes(q)))
+  ), [hiddenTypes, hiddenLegs, q, shownNotes])
 
   // Near me is kept apart from the rest because it judges an item by WHERE it
   // is: an item with no pin has no distance, so this is the one filter that can
@@ -227,7 +247,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     return [i.name, i.venue, i.address, i.type ?? '', i.legCity].some(f => words.some(w => f.toLowerCase().includes(w)))
   }, [q])
   const textMatch = useCallback((i: TripItem) =>
-    nameMatch(i) || i.notes.toLowerCase().includes(q), [q, nameMatch])
+    nameMatch(i) || (shownNotes.get(i.id) ?? '').includes(q), [q, nameMatch, shownNotes])
 
   const matches = useCallback((i: TripItem) => {
     if (q) return textMatch(i)
@@ -270,6 +290,11 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     return out
   }, [searchResults])
   const [searchOpen, setSearchOpen] = useState(false)
+  const [phoneSearch, setPhoneSearch] = useState(false)
+
+  const [colourBy, setColourBy] = useState<'day' | 'type'>('day')
+  const [preview, setPreview] = useState<LookedUp | null>(null)
+  const [lookup, setLookup] = useState<{ for: string; busy: boolean; matches: LookedUp[]; note: string | null } | null>(null)
 
   const legs = useMemo(
     () => Array.from(new Set(items.map(i => i.legCity).filter(Boolean))).sort(),
@@ -296,6 +321,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (lg) setHiddenLegs(new Set(lg))
     const sq = params.get('q')
     if (sq) setQuery(sq)
+    if (params.get('colour') === 'type') setColourBy('type')
     setHydrated(true)
   }, [])
 
@@ -311,8 +337,9 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (hiddenTypes.size) params.set('hideTypes', join(hiddenTypes))
     if (hiddenLegs.size) params.set('hideLegs', join(hiddenLegs))
     if (query.trim()) params.set('q', query.trim())
+    if (colourBy === 'type') params.set('colour', 'type')
     window.history.replaceState(null, '', `${window.location.pathname}?${params}`)
-  }, [hydrated, view, showCalendar, selectedDate, groups, hidden, hiddenTypes, hiddenLegs, query])
+  }, [hydrated, view, showCalendar, selectedDate, groups, hidden, hiddenTypes, hiddenLegs, query, colourBy])
 
   const numbers = useMemo(() => (planDayNow ? stopNumbers(planDayNow) : new Map<string, number>()), [planDayNow])
   // On a planned day the map frames her plans; a candidate across the region
@@ -341,17 +368,32 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     // zoom a Vienna day out to the whole region.
     const FRAME_KM = 15
     const legIdeas = groups.has('considering') ? planDayNow.considering.filter(onMap) : []
-    const anchor = plans.length ? plans : legIdeas
-    const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
-    const centre = anchor.length
-      ? { lat: mid(anchor.map(i => i.coordinates!.lat)), lng: mid(anchor.map(i => i.coordinates!.lng)) }
-      : null
-    const ideas = centre
-      ? legIdeas.filter(i => haversineKm(centre.lat, centre.lng, i.coordinates!.lat, i.coordinates!.lng) <= FRAME_KM)
-      : []
-    const ids = [...plans, ...ideas].map(i => i.id)
-    return ids.length ? new Set(ids) : undefined
+    return dayFrame(plans, legIdeas, FRAME_KM)
   }, [planDayNow, matches, groups, allDaysFitIds])
+  // Trip tab, one day picked: the same frame rule, with the city's ideas kept.
+  const tripDayFitIds = useMemo(() => {
+    if (view !== 'trip' || !effectiveSelected) return undefined
+    const day = plans.find(p => p.dateString === effectiveSelected)
+    if (!day) return undefined
+    const onMap = (i: TripItem) => !!i.coordinates && matches(i)
+    return dayFrame([...day.timeline, ...day.anytime].map(x => x.item).filter(onMap), day.options.filter(onMap))
+  }, [view, effectiveSelected, plans, matches])
+
+  // Day colours belong to the whole-trip view: with one day picked every pin
+  // would be the same colour, so a picked day goes back to type colours.
+  const colourDates = plan.days.length ? plan.days.map(d => d.date) : allDates
+  const dayColour = useCallback((date: string | null | undefined) => {
+    const n = date ? colourDates.indexOf(date) : -1
+    return n < 0 ? undefined : DAY_COLOURS[n % DAY_COLOURS.length]
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colourDates.join(',')])
+  const hasDayPins = useMemo(
+    () => liveItems.some(i => i.coordinates && assignedOrBooked(i) && !!dayColour(i.assignedToDate ?? i.date)),
+    [liveItems, dayColour]
+  )
+  const canColourByDay = colourDates.length > 1 && hasDayPins && !effectiveSelected && !selectedDate && !q
+  const colourByDay = colourBy === 'day' && canColourByDay
+
   // Plan tab pins: the day's stops numbered 1, 2, 3 in order; candidates small
   // and faded so they never read as plans.
   const planStyle = useCallback((item: TripItem): MarkerStyle => {
@@ -360,6 +402,49 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     const n = numbers.get(item.id)
     return n ? { ...base, glyph: String(n) } : base
   }, [numbers])
+
+  const pinStyle = useCallback((item: TripItem): MarkerStyle => {
+    if (item.id === PREVIEW_ID) return { bg: '#ffffff', border: '#f59e0b', glyph: '?', ring: '3px dashed', size: 34 }
+    const base = view !== 'trip' ? planStyle(item) : markerStyle(item)
+    const colour = colourByDay && assignedOrBooked(item) ? dayColour(item.assignedToDate ?? item.date) : undefined
+    return colour ? { ...base, bg: colour } : base
+  }, [view, planStyle, colourByDay, dayColour])
+
+  const previewItem = useMemo<TripItem | null>(() => preview && {
+    id: PREVIEW_ID, url: '', name: preview.name || 'Looked-up place', type: null, priority: null, status: null,
+    legCity: '', venue: '', notes: '', tripUrl: '', date: null, dateEnd: null, assignedToDate: null, assignedToDateEnd: null,
+    timeText: '', address: preview.address, confirmationNumber: '', bookedVia: '', reservationRequired: false, reservationMade: false,
+    coordinates: { lat: preview.lat, lng: preview.lng },
+  }, [preview])
+  const standsAlone = useCallback((item: TripItem) => item.id === PREVIEW_ID || assignedOrBooked(item), [])
+
+  async function lookUp() {
+    const text = query.trim()
+    if (!text) return
+    setLookup({ for: text, busy: true, matches: [], note: null })
+    const params = new URLSearchParams({ q: text, area: trip.location })
+    const pins = liveItems.filter(i => i.coordinates && i.type !== 'Flight').map(i => i.coordinates!)
+    if (pins.length) {
+      params.set('s', String(Math.min(...pins.map(c => c.lat)))); params.set('n', String(Math.max(...pins.map(c => c.lat))))
+      params.set('w', String(Math.min(...pins.map(c => c.lng)))); params.set('e', String(Math.max(...pins.map(c => c.lng))))
+    }
+    try {
+      const res = await fetch(`/api/trip-items/lookup?${params}`, { headers: passcode ? { 'x-edit-passcode': passcode } : {} })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { setLookup({ for: text, busy: false, matches: [], note: json.error ?? `Look-up failed (${res.status})` }); return }
+      const matches: LookedUp[] = json.matches ?? []
+      // A pasted link names one spot: show it at once.
+      if (matches.length === 1 && !json.note && /^https?:|maps\./i.test(text)) { showPreview(matches[0]); return }
+      setLookup({ for: text, busy: false, matches, note: json.note ?? null })
+    } catch {
+      setLookup({ for: text, busy: false, matches: [], note: 'No connection. Look-up needs signal.' })
+    }
+  }
+
+  function showPreview(place: LookedUp) {
+    setPreview(place); setLookup(null); setQuery(''); setSearchOpen(false); setPhoneSearch(false)
+    setSelectedDate(null); setSelected(null)
+  }
 
   function toggleGroup(group: Group) {
     setGroups(prev => {
@@ -409,6 +494,17 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   ).filter(i => !i.coordinates)
   const unmapped = unmappedShown.length
 
+  const mapItems = previewItem ? [...shown, previewItem] : shown
+  const fitScopeIds = useMemo(() => {
+    const scope = q ? undefined : view !== 'trip' ? planFitIds : effectiveSelected ? tripDayFitIds : allDaysFitIds
+    return scope && previewItem ? new Set([...scope, PREVIEW_ID]) : scope
+  }, [q, view, planFitIds, effectiveSelected, tripDayFitIds, allDaysFitIds, previewItem])
+  const selectOnMap = useCallback(
+    (item: TripItem | null) => setSelected(item?.id === PREVIEW_ID ? previewItem : item),
+    [previewItem]
+  )
+  const lookupNow = lookup && lookup.for === query.trim() ? lookup : null
+
   const fitKey = [
     view,
     Array.from(groups).sort().join(','),
@@ -420,6 +516,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     Array.from(hiddenLegs).sort().join(',') || 'alllegs',
     q || 'nosearch',
     matchedIds.join(',') || 'noask',
+    preview ? `${preview.lat},${preview.lng}` : 'nolookup',
   ].join('|')
 
   async function ask(e: React.FormEvent) {
@@ -468,6 +565,12 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     setSelected(null)
   }
 
+  const soloType = (type: ItemType) => TYPE_ORDER.every(t => hiddenTypes.has(t) === (t !== type))
+  function showOnly(type: ItemType) {
+    setHiddenTypes(soloType(type) ? new Set() : new Set(TYPE_ORDER.filter(t => t !== type)))
+    setSelected(null)
+  }
+
   function toggleType(type: ItemType) {
     setHiddenTypes(prev => {
       const next = new Set(prev)
@@ -476,6 +579,90 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     })
     setSelected(null)
   }
+
+  const searchField = (size: string, autoFocus = false) => (
+    <div className="relative">
+      <input
+        value={query}
+        autoFocus={autoFocus}
+        onChange={e => { setQuery(e.target.value); setSelected(null); setSearchOpen(true) }}
+        onFocus={() => setSearchOpen(true)}
+        onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { setQuery(''); setSearchOpen(false) }
+          if (e.key === 'Enter' && q && searchResults.length === 0) lookUp()
+        }}
+        placeholder="Search"
+        aria-label="Search"
+        className={`${size} rounded-full border border-white/15 bg-white/10 pl-3 pr-7 text-xs text-white placeholder:text-white/35 focus:border-amber-400/40 focus:outline-none`}
+      />
+      {query && (
+        <button
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => { setQuery(''); setSearchOpen(false); setSelected(null) }}
+          aria-label="Clear search"
+          className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-[11px] text-white/80 hover:bg-white/25"
+        >
+          ✕
+        </button>
+      )}
+    </div>
+  )
+
+  const searchList = (
+    <>
+      <p className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-white/35">
+        {searchResults.length} match{searchResults.length === 1 ? '' : 'es'}
+      </p>
+      {searchResults.length === 0 && <p className="px-3 pb-2 text-xs text-white/45">Nothing on this trip matches.</p>}
+      {searchResults.map(item => {
+        const day = item.assignedToDate ?? item.date
+        return (
+          <button
+            key={item.id}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => { setSelected(item); setSearchOpen(false) }}
+            className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-white/5"
+          >
+            <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full" style={{ background: STATUS_DOT[item.status ?? ''] ?? '#8E8E93' }} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] text-white">{item.name}</span>
+              <span className="block truncate text-[11px] text-white/45">
+                {[item.type, day ? formatLongDate(day, { weekday: 'short', month: 'short', day: 'numeric' }) : 'No day yet', item.legCity, nameMatch(item) ? null : 'in notes', item.coordinates ? null : 'not on the map'].filter(Boolean).join(' - ')}
+              </span>
+            </span>
+          </button>
+        )
+      })}
+      <div className="mt-1 border-t border-white/10 px-3 py-2">
+        {!lookupNow && (
+          <button
+            onMouseDown={e => e.preventDefault()}
+            onClick={lookUp}
+            className="w-full rounded-lg border border-amber-400/40 px-3 py-1.5 text-left text-xs font-semibold text-amber-300 hover:bg-amber-400/10"
+          >
+            Look up off this trip
+          </button>
+        )}
+        {lookupNow?.busy && <p className="text-xs text-white/45">Looking...</p>}
+        {lookupNow && !lookupNow.busy && lookupNow.matches.length > 0 && (
+          <p className="pb-1 text-[10px] uppercase tracking-wider text-white/35">Off this trip - {lookupNow.matches.length}</p>
+        )}
+        {lookupNow && !lookupNow.busy && lookupNow.matches.map((place, n) => (
+          <button
+            key={`${place.lat},${place.lng},${n}`}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => showPreview(place)}
+            className="block w-full rounded-md px-1 py-1.5 text-left hover:bg-white/5"
+          >
+            <span className="block truncate text-[13px] text-white">{place.name}</span>
+            {place.address && <span className="block truncate text-[11px] text-white/45">{place.address}</span>}
+          </button>
+        ))}
+        {lookupNow?.note && <p className="text-xs text-white/60">{lookupNow.note}</p>}
+      </div>
+    </>
+  )
 
   return (
     <main className="flex h-screen flex-col bg-gray-950 text-white">
@@ -512,53 +699,10 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           </button>
         )}
         <div className={`relative hidden flex-shrink-0 ${view === 'pack' ? '' : 'sm:block'}`}>
-          <input
-            value={query}
-            // Typing closes any open popup so the results show (Elisa, 2026-10-18:
-            // "the search does not work at all when something is clicked").
-            onChange={e => { setQuery(e.target.value); setSelected(null); setSearchOpen(true) }}
-            onFocus={() => setSearchOpen(true)}
-            onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
-            onKeyDown={e => { if (e.key === 'Escape') { setQuery(''); setSearchOpen(false) } }}
-            placeholder="Search"
-            className="w-48 rounded-full border border-white/15 bg-white/10 py-1 pl-3 pr-7 text-xs text-white placeholder:text-white/35 focus:border-amber-400/40 focus:outline-none"
-          />
-          {query && (
-            // One tap clears the search and brings the filters back.
-            <button
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => { setQuery(''); setSearchOpen(false); setSelected(null) }}
-              aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-[11px] text-white/80 hover:bg-white/25"
-            >
-              ✕
-            </button>
-          )}
+          {searchField('w-48 py-1')}
           {searchOpen && q && (
             <div className="absolute right-0 top-full z-30 mt-1.5 max-h-[60vh] w-80 overflow-y-auto rounded-xl border border-white/10 bg-gray-900 py-1 shadow-2xl">
-              <p className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-white/35">
-                {searchResults.length} match{searchResults.length === 1 ? '' : 'es'}
-              </p>
-              {searchResults.length === 0 && <p className="px-3 pb-2 text-xs text-white/45">Nothing on this trip matches.</p>}
-              {searchResults.map(item => {
-                const day = item.assignedToDate ?? item.date
-                return (
-                  <button
-                    key={item.id}
-                    onMouseDown={e => e.preventDefault()}
-                    onClick={() => { setSelected(item); setSearchOpen(false) }}
-                    className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-white/5"
-                  >
-                    <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full" style={{ background: STATUS_DOT[item.status ?? ''] ?? '#8E8E93' }} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] text-white">{item.name}</span>
-                      <span className="block truncate text-[11px] text-white/45">
-                        {[item.type, day ? formatLongDate(day, { weekday: 'short', month: 'short', day: 'numeric' }) : 'No day yet', item.legCity, nameMatch(item) ? null : 'in notes', item.coordinates ? null : 'not on the map'].filter(Boolean).join(' - ')}
-                      </span>
-                    </span>
-                  </button>
-                )
-              })}
+              {searchList}
             </div>
           )}
         </div>
@@ -582,6 +726,13 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           Ask
         </button>
       </header>
+
+      {phoneSearch && view !== 'pack' && (
+        <div className="flex-shrink-0 border-b border-white/10 bg-gray-900 px-4 py-2 sm:hidden">
+          {searchField('w-full py-2', true)}
+          {searchOpen && q && <div className="mt-1.5 max-h-[40vh] overflow-y-auto rounded-xl border border-white/10 py-1">{searchList}</div>}
+        </div>
+      )}
 
       {view === 'pack' ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -658,25 +809,27 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           const active = plan.dateString === (view !== 'trip' ? selectedDate : effectiveSelected)
           const isToday = !chipByLeg && plan.dateString === today
           const past = !chipByLeg && plan.dateString < today
+          const dot = colourByDay ? dayColour(plan.dateString) : undefined
           return (
             <button
               key={plan.dateString}
               onClick={() => { setSelectedDate(plan.dateString); setSelected(null) }}
-              className={`flex-shrink-0 rounded-xl px-3 py-1 text-center transition-colors ${
+              className={`flex flex-shrink-0 items-center gap-1.5 rounded-xl px-3 py-1 text-center transition-colors ${
                 active ? 'bg-amber-400 text-gray-950' : past ? 'bg-white/5 text-white/35 hover:bg-white/10' : 'bg-white/10 text-white/70 hover:bg-white/15'
               } ${matchDates.has(plan.dateString) && !active ? 'bg-amber-400/25 text-amber-100 ring-2 ring-amber-300' : isToday && !active ? 'ring-1 ring-amber-400/50' : ''}`}
             >
+              {dot && <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ background: dot }} />}
               {chipByLeg ? (
                 <span className="block px-1 text-sm font-semibold leading-tight">{plan.dateString}</span>
               ) : (
-                <>
+                <span>
                   <span className="block text-[10px] uppercase leading-none opacity-70">
                     {formatLongDate(plan.dateString, { weekday: 'short' })}
                   </span>
                   <span className="block text-sm font-semibold leading-tight">
                     {formatLongDate(plan.dateString, { month: 'short', day: 'numeric' })}
                   </span>
-                </>
+                </span>
               )}
             </button>
           )
@@ -762,6 +915,21 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           )
         })}
         <SelectAll active={hiddenTypes.size > 0} onClick={() => { setHiddenTypes(new Set()); setSelected(null) }} />
+        {SOLO_TYPES.filter(({ type }) => presentTypes.includes(type)).map(({ type, label }) => {
+          const on = soloType(type)
+          return (
+            <button
+              key={type}
+              onClick={() => showOnly(type)}
+              aria-pressed={on}
+              className={`flex-shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+                on ? 'border-white bg-white text-gray-950' : 'border-white/25 text-white/70 hover:bg-white/10'
+              }`}
+            >
+              {label}
+            </button>
+          )
+        })}
         {legs.length > 1 && !byLeg && legs.map(leg => {
           const on = !hiddenLegs.has(leg)
           return (
@@ -815,18 +983,34 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className={showCalendar ? 'relative min-h-[260px] flex-1' : 'relative h-[45vh] flex-shrink-0 lg:h-auto lg:flex-1'}>
           <TripMap
-            items={shown}
+            items={mapItems}
             apiKey={apiKey}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={selectOnMap}
             userLocation={null}
             onRecenterReady={onRecenterReady}
             fitKey={fitKey}
-            styleFor={view !== 'trip' ? planStyle : undefined}
-            standsAlone={assignedOrBooked}
-            cards={q ? searchResults : undefined}
-            fitScopeIds={q ? undefined : view !== 'trip' ? planFitIds : effectiveSelected ? undefined : allDaysFitIds}
-            popupExtra={view !== 'trip' ? item => (
+            styleFor={pinStyle}
+            standsAlone={standsAlone}
+            popupNotes={popupLine}
+            cards={q ? searchResults : previewItem ? [previewItem] : undefined}
+            cardSubtitle={previewCardLine}
+            fitScopeIds={fitScopeIds}
+            popupExtra={item => item.id === PREVIEW_ID ? (preview && (
+              <PreviewPanel
+                key={`${preview.lat},${preview.lng}`}
+                place={preview}
+                tripId={trip.id}
+                cities={legs}
+                passcode={passcode}
+                onSaved={item => {
+                  setAdded(prev => [...prev.filter(a => a.id !== item.id), item])
+                  setPreview(null)
+                  setSelected(item)
+                }}
+                onRemove={() => { setPreview(null); setSelected(null) }}
+              />
+            )) : view !== 'trip' ? (
               // Plan, book or drop right from the pin. Elisa, 2026-10-18:
               // "theres no way for me to toggle, confirm, or assign to date in
               // the map". It was only in the side panel.
@@ -843,6 +1027,33 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
               />
             ) : undefined}
           />
+          {canColourByDay && (
+            <div className="absolute left-4 top-4 z-10 flex items-center gap-0.5 rounded-lg border border-white/10 bg-gray-900/80 p-1 text-xs backdrop-blur-md">
+              <span className="px-1.5 text-white/50">Colour</span>
+              {(['day', 'type'] as const).map(by => (
+                <button
+                  key={by}
+                  onClick={() => setColourBy(by)}
+                  aria-pressed={colourBy === by}
+                  className={`rounded-md px-2 py-1 font-semibold transition-colors ${colourBy === by ? 'bg-white text-gray-950' : 'text-white/60 hover:text-white'}`}
+                >
+                  {by === 'day' ? 'Day' : 'Type'}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            onClick={() => { setPhoneSearch(on => !on); setSearchOpen(true) }}
+            aria-label="Search"
+            aria-pressed={phoneSearch}
+            className={`absolute right-4 top-[3.75rem] z-10 flex h-9 w-9 items-center justify-center rounded-lg border backdrop-blur-md transition-colors sm:hidden ${
+              phoneSearch ? 'border-amber-400 bg-amber-400 text-gray-950' : 'border-white/10 bg-gray-900/80 text-white/60'
+            }`}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" />
+            </svg>
+          </button>
           <button
             onClick={() => { recenterRef.current?.(); setSelected(null) }}
             className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-gray-900/80 text-white/60 backdrop-blur-md transition-colors hover:text-amber-400"
@@ -896,6 +1107,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
                 tasks={tasks}
                 legsError={legRows.ok ? null : legRows.error}
                 day={planDayNow}
+                dayColour={colourByDay ? dayColour : undefined}
                 numbers={numbers}
                 onSelectDate={date => { setSelectedDate(date); setSelected(null) }}
                 selected={selected}
@@ -916,7 +1128,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
               </p>
             </>
           ) : visiblePlans.map(plan => (
-            <DaySection key={plan.dateString} plan={plan} onSelect={setSelected} selected={selected} today={today} matches={matches} byLeg={byLeg} picked={effectiveSelected !== null} />
+            <DaySection key={plan.dateString} plan={plan} onSelect={setSelected} selected={selected} today={today} matches={matches} byLeg={byLeg} picked={effectiveSelected !== null} colour={colourByDay ? dayColour(plan.dateString) : undefined} />
           ))}
 
           <UnmappedList
@@ -940,6 +1152,73 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   )
 }
 
+function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
+  place: LookedUp
+  tripId: string
+  cities: string[]
+  passcode: string
+  onSaved: (item: TripItem) => void
+  onRemove: () => void
+}) {
+  const [name, setName] = useState(place.name)
+  const [type, setType] = useState<AddableType | ''>('')
+  const [city, setCity] = useState(cities.length === 1 ? cities[0] : '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const ready = !!name.trim() && !!type && (cities.length <= 1 || !!city)
+
+  async function save() {
+    setBusy(true); setError(null)
+    try {
+      const res = await fetch('/api/trip-items', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(passcode ? { 'x-edit-passcode': passcode } : {}) },
+        body: JSON.stringify({ tripId, name: name.trim(), type, address: place.address, lat: place.lat, lng: place.lng, legCity: city }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { setError(json.error ?? `Save failed (${res.status})`); return }
+      onSaved(json.item)
+    } catch {
+      setError('No connection. Nothing was saved.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const input: React.CSSProperties = { fontSize: 12, padding: '4px 6px', border: '1px solid #e5e7eb', borderRadius: 6, background: '#fff', color: '#111', minWidth: 0 }
+  return (
+    <div style={{ width: '100%', display: 'grid', gap: 6 }}>
+      <span style={{ justifySelf: 'start', fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 12, background: '#fef3c7', color: '#92400e' }}>
+        Not saved
+      </span>
+      <input value={name} onChange={e => setName(e.target.value)} placeholder="Name" aria-label="Name" style={input} />
+      <div style={{ display: 'flex', gap: 6 }}>
+        <select value={type} onChange={e => setType(e.target.value as AddableType)} aria-label="Type" style={{ ...input, flex: 1 }}>
+          <option value="" disabled>Type</option>
+          {ADDABLE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+        </select>
+        {cities.length > 1 && (
+          <select value={city} onChange={e => setCity(e.target.value)} aria-label="City" style={{ ...input, flex: 1 }}>
+            <option value="" disabled>City</option>
+            {cities.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <button onClick={save} disabled={busy || !ready}
+          style={{ fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 6, border: 'none', background: '#111827', color: '#fff', cursor: ready ? 'pointer' : 'default', opacity: busy || !ready ? 0.5 : 1 }}>
+          {busy ? 'Saving...' : 'Save to trip'}
+        </button>
+        <button onClick={onRemove} disabled={busy}
+          style={{ fontSize: 11, color: '#6b7280', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', padding: '2px 4px' }}>
+          Remove
+        </button>
+      </div>
+      {error && <div style={{ fontSize: 11, color: '#dc2626' }}>{error}</div>}
+    </div>
+  )
+}
+
 const TAG_STYLE: Record<ReservationTag, string> = {
   Reserved: 'border-green-400/40 bg-green-400/10 text-green-300',
   'No reservation': 'border-white/20 text-white/60',
@@ -956,11 +1235,9 @@ function Tag({ item }: { item: TripItem }) {
 }
 
 function Details({ item }: { item: TripItem }) {
-  const more = laterLines(item.notes)
   const where = [item.venue && item.venue !== item.name ? item.venue : null, item.address].filter(Boolean).join(' - ')
   return (
     <div className="pb-2 pt-1 text-xs leading-relaxed">
-      {more && <p className="whitespace-pre-line text-white/70">{more}</p>}
       {where && <p className="mt-1.5 text-white/40">{where}</p>}
       {item.confirmationNumber && <p className="mt-1.5 tabular-nums text-green-400">Confirmation {item.confirmationNumber}</p>}
       {item.bookedVia && <p className="text-white/40">Booked via {item.bookedVia}</p>}
@@ -971,7 +1248,7 @@ function Details({ item }: { item: TripItem }) {
   )
 }
 
-function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked }: {
+function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, colour }: {
   plan: DayPlan
   selected: TripItem | null
   onSelect: (i: TripItem | null) => void
@@ -979,6 +1256,7 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked }:
   matches: (i: TripItem) => boolean
   byLeg: boolean
   picked: boolean
+  colour?: string
 }) {
   // A booked hotel has its own card; as a row it would repeat every night.
   const isRow = (p: PlannedItem) => matches(p.item) && (byLeg || p.item.type !== 'Hotel')
@@ -993,6 +1271,7 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked }:
   return (
     <section className="border-b border-white/10 px-4 py-4 last:border-b-0">
       <div className="mb-3 flex items-baseline gap-2">
+        {colour && <span className="h-2.5 w-2.5 flex-shrink-0 self-center rounded-full" style={{ background: colour }} />}
         <h2 className="font-display text-lg text-amber-300">
           {byLeg ? plan.dateString : formatLongDate(plan.dateString)}
         </h2>

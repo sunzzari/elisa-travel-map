@@ -13,13 +13,45 @@ export function reservationTag(item: TripItem): ReservationTag {
   return item.status === 'Confirmed' && booking ? 'Reserved' : 'No reservation'
 }
 
-export function firstLine(notes: string): string {
-  return notes.split('\n').map(l => l.trim()).find(Boolean) ?? ''
+/**
+ * Notes as the app shows them: what the place is, never how the row got its
+ * status. Elisa, 2026-12-23: "No verbose notes in the app, including Claude's
+ * working notes or change-history text such as 'Elisa marked __'."
+ * A sentence that carries a dated stamp, a quoted remark, or names who decided
+ * it is history and is dropped; a history aside in brackets is cut out of the
+ * sentence it sits in.
+ */
+const ASIDE = /\s*\([^)]*(?:\b(?:Claude|Gemini|Muse)\b|\d{4}-\d{2}-\d{2}|\bElisa(?:'s)?[\s:])[^)]*\)/g
+const CHECK_WORD = /\s*,?\s*\b(?:UN)?VERIFIED\b[,:]?/g
+const LEAD_TAG = /^(?:(?:OPTIONAL|NOTE|DAYTIME)\s*[:,.]?|Added from [^:.]*:)\s*/
+const SENTENCE_END = /(?<=[.!?])(?<!\b(?:St|Mt|Dr|Mr|Mrs|Ms|vs|ca)\.)\s+(?=["“(\[]?\p{Lu})/u
+const HISTORY = [
+  /\b\d{4}-\d{2}-\d{2}\b/,
+  /^\[/,
+  /\bElisa(?:'s)?\s+(?:marked|said|picked|chose|confirmed|approved|moved|asked|shared|wants|wanted|decided|booked|set|has|kept|dropped|ok|yes|word|ask|original)\b|\bElisa:\s|\b(?:Claude|Gemini|Muse)\b/i,
+  /^(?:ASSIGNED|CONFIRMED|MOVED|KEPT|DROPPED|CANCELLED|WHY)\b/,
+  /^(?:Sources?:|Back to (?:Shortlisted|Researching)|Idea(?: only)?[,.]|No date\.?$)/i,
+  /["“][^"”]*\s[^"”]*\s[^"”]*["”]/,
+]
+
+function cleanLine(line: string): string {
+  const text = line.replace(ASIDE, '').replace(CHECK_WORD, '').replace(LEAD_TAG, '').trim()
+  return text
+    .split(SENTENCE_END)
+    .map(s => s.trim())
+    .filter(s => s && !HISTORY.some(h => h.test(s)))
+    .join(' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .replace(/^[.,;:]\s*/, '')
+    .trim()
 }
 
-export function laterLines(notes: string): string {
-  const lines = notes.split('\n').map(l => l.trim()).filter(Boolean)
-  return lines.slice(1).join('\n')
+export function cleanNotes(notes: string): string {
+  return notes.split('\n').map(cleanLine).filter(Boolean).join('\n')
+}
+
+export function firstLine(notes: string): string {
+  return cleanNotes(notes).split('\n')[0] ?? ''
 }
 
 /** A range or a rough word is left as typed. */

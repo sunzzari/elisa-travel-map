@@ -164,7 +164,9 @@ function MapContent({
   bubblesTakePinColour = false,
   standsAlone,
   popupExtra,
+  popupNotes,
   cards,
+  cardSubtitle,
   onIdle,
 }: {
   items: TripItem[]
@@ -195,9 +197,12 @@ function MapContent({
   /** Replaces the status pill in a pin's popup. The trip Plan tab puts its
       Idea / Planned / Booked dropdown here, so it works straight from the map. */
   popupExtra?: (item: TripItem) => React.ReactNode
+  /** The note line a popup prints. Default: the first 320 characters of Notes. */
+  popupNotes?: (item: TripItem) => string
   /** Search results: a small white card on each, skipping any that would land
       on top of one already shown at this zoom. */
   cards?: TripItem[]
+  cardSubtitle?: (item: TripItem) => string | undefined
 }) {
   const map = useMap()
   const markerLib = useMapsLibrary('marker')
@@ -609,7 +614,7 @@ function MapContent({
     for (const [id, marker] of imperativeMarkersRef.current) {
       const el = marker.content as HTMLElement
       if (!el) continue
-      const item = items.find(i => i.id === id)
+      const item = mapped.find(i => i.id === id)
       if (!item) continue
       const style = styleFor(item)
       const isSelected = selected?.id === id
@@ -627,7 +632,7 @@ function MapContent({
         : '0 2px 6px rgba(0,0,0,0.3)'
       marker.zIndex = isSelected ? 100 : (style.opacity ?? 1) < 1 ? 0 : 1
     }
-  }, [selected, items, styleFor])
+  }, [selected, mapped, styleFor])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -671,7 +676,7 @@ function MapContent({
           >
             <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#111', lineHeight: 1.25 }}>{card.name}</span>
             <span style={{ display: 'block', fontSize: 11, color: '#6b7280', marginTop: 2 }}>
-              {[card.type, card.status, card.assignedToDate ?? card.date].filter(Boolean).join(' · ')}
+              {cardSubtitle?.(card) ?? [card.type, card.status, card.assignedToDate ?? card.date].filter(Boolean).join(' · ')}
             </span>
           </button>
         </InfoWindow>
@@ -715,14 +720,14 @@ function MapContent({
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
-              {popupExtra ? popupExtra(selected) : selected.status && (
+              {popupExtra?.(selected) ?? (selected.status && (
                 <span style={{
                   fontSize: 11, fontWeight: 600, padding: '2px 8px',
                   borderRadius: 12, background: STATUS_COLORS[selected.status] ?? '#9ca3af', color: '#fff',
                 }}>
                   {selected.status}
                 </span>
-              )}
+              ))}
               {selected.priority && (
                 <span style={{
                   fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 12,
@@ -748,13 +753,13 @@ function MapContent({
               </div>
             )}
 
-            {selected.notes && (
+            {(popupNotes ? popupNotes(selected) : selected.notes) && (
               <div style={{
                 fontSize: 12, color: '#374151', lineHeight: 1.5,
                 marginBottom: 10, borderTop: '1px solid #f3f4f6', paddingTop: 8,
                 whiteSpace: 'pre-line',
               }}>
-                {selected.notes.length > 320 ? selected.notes.slice(0, 320) + '…' : selected.notes}
+                {popupNotes ? popupNotes(selected) : selected.notes.length > 320 ? selected.notes.slice(0, 320) + '…' : selected.notes}
               </div>
             )}
 
@@ -771,7 +776,7 @@ function MapContent({
               >
                 {userLocation ? 'Directions' : 'Open in Maps'}
               </a>
-              <a
+              {selected.url && <a
                 href={selected.url}
                 target="_blank"
                 rel="noreferrer"
@@ -782,7 +787,7 @@ function MapContent({
                 }}
               >
                 Notion →
-              </a>
+              </a>}
             </div>
           </div>
         </InfoWindow>
@@ -809,11 +814,14 @@ interface Props {
   /** Pins that are never grouped into a count bubble. The trip map keeps assigned and booked items out, so they stay visible at any zoom. */
   standsAlone?: (item: TripItem) => boolean
   popupExtra?: (item: TripItem) => React.ReactNode
+  /** The note line a popup prints. Default: the first 320 characters of Notes. */
+  popupNotes?: (item: TripItem) => string
   cards?: TripItem[]
+  cardSubtitle?: (item: TripItem) => string | undefined
   onIdle?: (center: { lat: number; lng: number }) => void
 }
 
-export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, cards, onIdle }: Props) {
+export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, popupNotes, cards, cardSubtitle, onIdle }: Props) {
   const mapped = items.filter(i => i.coordinates)
 
   const center = userLocation ?? (mapped.length > 0
@@ -840,7 +848,7 @@ export default function TripMap({ items, apiKey, selected, onSelect, userLocatio
         clickableIcons={false}
         onClick={() => onSelect(null)}
       >
-        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} cards={cards} onIdle={onIdle} />
+        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} popupNotes={popupNotes} cards={cards} cardSubtitle={cardSubtitle} onIdle={onIdle} />
       </Map>
     </APIProvider>
   )
