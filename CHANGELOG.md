@@ -5,6 +5,7 @@ Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.m
 ## 2026-12-23
 
 - **Portal sign-in is per person** - Elisa: "we should have a password for me, a passowrod for cathy, and password for nicole and everyone else each with restricted access". The portal sign-in (`ef_portal`) now says who signed in; the map opens only for people whose access includes the Travel map (her picks: Elisa and Cathy). A changed password or removed person loses access within a minute. The travel map password, its /login page and the Sunzzari app's keys work as before.
+- **Family medical access opens the family admin page** - Elisa: "q1 anyone". The shared portal sign-in file drops its separate admin key; no change to what the map does.
 
 ## 2026-12-21
 
