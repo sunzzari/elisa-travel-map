@@ -293,6 +293,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   const [phoneSearch, setPhoneSearch] = useState(false)
 
   const [colourBy, setColourBy] = useState<'day' | 'type'>('day')
+  const [resets, setResets] = useState(0)
   const [preview, setPreview] = useState<LookedUp | null>(null)
   const [lookup, setLookup] = useState<{ for: string; busy: boolean; matches: LookedUp[]; note: string | null } | null>(null)
 
@@ -517,7 +518,22 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     q || 'nosearch',
     matchedIds.join(',') || 'noask',
     preview ? `${preview.lat},${preview.lng}` : 'nolookup',
+    resets,
   ].join('|')
+
+  const isDefaultView =
+    !selectedDate && !calendarOn && !q && !preview && nearMe === 'off' && colourBy === 'day' && matchedIds.length === 0 &&
+    groups.size === ALL_GROUPS.length && !hidden.size && !hiddenTypes.size && !hiddenLegs.size
+
+  // Everything the page opens with, except the Plan / Trip tab she is on.
+  function resetView() {
+    setSelectedDate(null); setCalendarOn(false); setSelected(null)
+    setGroups(new Set(ALL_GROUPS)); setHidden(new Set()); setHiddenTypes(new Set()); setHiddenLegs(new Set())
+    setQuery(''); setSearchOpen(false); setPhoneSearch(false); setLookup(null); setPreview(null)
+    setNearMe('off'); setUserLocation(null); setColourBy('day')
+    setAskOpen(false); setMatchedIds([]); setAnswer(null); setAskError(null)
+    setResets(n => n + 1)
+  }
 
   async function ask(e: React.FormEvent) {
     e.preventDefault()
@@ -1053,6 +1069,14 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" />
             </svg>
+          </button>
+          <button
+            onClick={resetView}
+            className={`absolute right-[3.75rem] top-4 z-10 h-9 rounded-lg border px-2.5 text-xs font-semibold backdrop-blur-md transition-colors ${
+              isDefaultView ? 'border-white/10 bg-gray-900/80 text-white/60 hover:text-amber-400' : 'border-amber-400 bg-amber-400 text-gray-950 hover:bg-amber-300'
+            }`}
+          >
+            Reset view
           </button>
           <button
             onClick={() => { recenterRef.current?.(); setSelected(null) }}

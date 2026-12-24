@@ -4,6 +4,7 @@ Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.m
 
 ## 2026-12-23
 
+- `9:15pm` **Trip map: Reset view** - Elisa: "there should be a reset to default view to go back to default filters". A button beside the recenter control, amber when anything is changed. One tap returns All days, every status, type and city chip on, search empty, calendar off, Near me off, Ask results and an unsaved looked-up place cleared, Colour = Day, and the map framed on the whole trip. The Plan or Trip tab stays as it is. Trip pages only.
 - `7:37pm` **Trip map: day colours, day zoom, look up a place before saving, clean notes, offline refresh** - Elisa's six test requirements ("A trip overview, with places colored and grouped by day", "When I select a day, the map zooms to the things for that day", "Easy filtering by restaurants or activities", "No verbose notes in the app, including Claude's working notes or change-history text", "search for a Google Maps entry and see it on the map in relation to everything else, just to look. It must not be saved until I tell it to") and her "Worst three bugs".
   - Whole-trip map: assigned and booked pins take their day's colour, with the same dot on the date chips, the Trip tab day headings and the Plan tab day cards. A "Colour: Day / Type" switch on the map goes back to type colours. A picked day always shows type colours.
   - A picked day frames that day's stops. The far end of a flight (Los Angeles on the day she lands) is drawn but no longer zooms the day out; both tabs use the same rule.
