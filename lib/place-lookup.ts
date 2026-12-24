@@ -247,6 +247,9 @@ export function areaForRegion(kind: AroundTownKind, region: AroundTownRegion, ar
   return { kind, areaText, boxes: [BOX[region]], centers: [] }
 }
 
+/** An area's first box as the `bbox` a Photon search takes. */
+export const bboxOf = (area: PlaceArea) => bbox(area.boxes[0])
+
 /** G9, the saved-pin backstop: a pin outside its place's area is never saved or drawn. */
 export function pinInArea(area: PlaceArea, pin: Coordinates): boolean {
   return area.boxes.some(b => inBox(b, pin.lat, pin.lng)) && (area.away === true || regionFromCoords(pin.lat, pin.lng) !== null)

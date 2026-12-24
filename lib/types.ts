@@ -12,6 +12,10 @@ export type ItemType =
   | 'Car Rental'
   | 'Other'
 
+/** The types a place added from the map can take. */
+export const ADDABLE_TYPES = ['Restaurant', 'Activity', 'Hotel', 'Other'] as const
+export type AddableType = typeof ADDABLE_TYPES[number]
+
 export type ItemPriority = 'Must' | 'High' | 'Optional'
 export type ItemStatus = 'Researching' | 'Shortlisted' | 'Assigned' | 'Reservation Pending' | 'Confirmed' | 'Cancelled'
 

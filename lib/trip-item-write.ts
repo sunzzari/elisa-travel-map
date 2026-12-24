@@ -1,6 +1,7 @@
 import type { Client } from '@notionhq/client'
 import { parseTripItem, TRIP_ITEMS_DATABASE_ID } from './notion'
-import type { TripItem } from './types'
+import { pinProperties } from './saved-pins'
+import { ADDABLE_TYPES, type AddableType, type TripItem, type TripLeg } from './types'
 
 /**
  * Status changes from the Plan tab. Server only.
@@ -14,6 +15,7 @@ import type { TripItem } from './types'
  *   - back to Shortlisted / Researching clears BOTH date fields (one stray
  *     legacy `Date` kept Vienna out of leg mode on 2026-09-07);
  *   - Drop is `Cancelled`. Nothing is ever deleted.
+ *   - Notes are never touched: they hold what is needed on the day, not a log.
  */
 
 export const EDITABLE_STATUSES = ['Researching', 'Shortlisted', 'Assigned', 'Reservation Pending', 'Confirmed', 'Cancelled'] as const
@@ -86,24 +88,11 @@ function richText(text: string) {
   return text ? [{ type: 'text', text: { content: text.slice(0, MAX_TEXT) } }] : []
 }
 
-/** Existing Notes runs kept as they are, with one stamp line added. */
-function stampedNotes(page: any, stamp: string) {
-  const runs: any[] = page.properties?.['Notes']?.rich_text ?? []
-  const kept = runs.map(r => ({
-    type: 'text',
-    text: { content: r.plain_text, link: r.href ? { url: r.href } : null },
-    annotations: r.annotations,
-  }))
-  const lead = runs.length ? '\n' : ''
-  return [...kept, { type: 'text', text: { content: `${lead}${stamp}` } }]
-}
-
 export async function applyStatusChange(
   notion: Client,
   target: TripItemPage,
   change: StatusChange,
   trip: { departureDate: string | null; returnDate: string | null } | null,
-  today: string,
 ): Promise<TripItem> {
   const { page } = target
   const isHotel = page.properties?.['Type']?.select?.name === 'Hotel'
@@ -136,10 +125,6 @@ export async function applyStatusChange(
   if (change.confirmationNumber !== undefined) properties['Confirmation #'] = { rich_text: richText(change.confirmationNumber) }
   if (change.bookedVia !== undefined) properties['Booked Via'] = { rich_text: richText(change.bookedVia) }
 
-  const label = change.status === 'Cancelled' ? 'dropped' : `set to ${change.status}`
-  const when = change.date ? ` for ${change.date}${change.endDate ? ` to ${change.endDate}` : ''}` : ''
-  properties['Notes'] = { rich_text: stampedNotes(page, `[map ${today}] ${label}${when}`) }
-
   await notion.pages.update({ page_id: page.id, properties })
 
   // A 200 says Notion took the request, not that the row now agrees with
@@ -153,6 +138,79 @@ export async function applyStatusChange(
       : true
   if (item.status !== change.status || !datesOk) {
     throw new Error(`Read-back mismatch: status ${item.status}, date ${item.assignedToDate}`)
+  }
+  return item
+}
+
+// MARK: - A looked-up place, saved to the trip
+
+
+export interface NewTripItem {
+  tripId: string
+  name: string
+  type: AddableType
+  address: string
+  lat: number
+  lng: number
+  legCity: string
+}
+
+export function parseNewTripItem(body: any): NewTripItem {
+  const tripId = typeof body?.tripId === 'string' ? bare(body.tripId) : ''
+  if (!/^[0-9a-f]{32}$/.test(tripId)) throw new StatusInputError('Unknown trip')
+  const name = optionalText(body, 'name') ?? ''
+  if (!name || name.length > 200) throw new StatusInputError('Give the place a name')
+  if (!ADDABLE_TYPES.includes(body?.type)) throw new StatusInputError('Pick a type')
+  const lat = Number(body?.lat)
+  const lng = Number(body?.lng)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    throw new StatusInputError('This place has no pin')
+  }
+  return {
+    tripId, name, type: body.type, lat, lng,
+    address: (optionalText(body, 'address') ?? '').slice(0, 500),
+    legCity: (optionalText(body, 'legCity') ?? '').slice(0, 100),
+  }
+}
+
+/**
+ * Elisa, 2026-12-23: "It must not be saved until I tell it to." Only her tap on
+ * Save reaches this. The row is Shortlisted, an idea and never a plan. The city
+ * must be one the trip already uses (legs are a fixed universe), and a name
+ * already on the trip is refused, not doubled.
+ */
+export async function createTripItem(
+  notion: Client,
+  place: NewTripItem,
+  trip: { id: string },
+  existing: TripItem[],
+  legs: TripLeg[],
+): Promise<TripItem> {
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const cities = Array.from(new Set(existing.map(i => i.legCity).filter(Boolean)))
+  if (place.legCity && !cities.includes(place.legCity)) throw new StatusInputError('Pick a city this trip already uses')
+  if (!place.legCity && cities.length > 1) throw new StatusInputError('Pick a city')
+  const legCity = place.legCity || cities[0] || ''
+  if (existing.some(i => i.status !== 'Cancelled' && same(i.name, place.name))) {
+    throw new StatusInputError('Already on this trip')
+  }
+  const leg = legs.find(l => same(l.name, legCity))
+
+  const properties: Record<string, any> = {
+    Name: { title: [{ type: 'text', text: { content: place.name } }] },
+    Type: { select: { name: place.type } },
+    Status: { select: { name: 'Shortlisted' } },
+    Trip: { relation: [{ id: trip.id }] },
+    'Leg / City': { rich_text: richText(legCity) },
+    Address: { rich_text: richText(place.address) },
+    ...pinProperties({ lat: place.lat, lng: place.lng }),
+    ...(leg ? { Leg: { relation: [{ id: leg.id }] } } : {}),
+  }
+  const page: any = await notion.pages.create({ parent: { database_id: TRIP_ITEMS_DATABASE_ID }, properties })
+  const after: any = await notion.pages.retrieve({ page_id: page.id })
+  const item = parseTripItem(after, after.url ?? '')
+  if (item.name !== place.name || item.status !== 'Shortlisted' || !item.coordinates) {
+    throw new Error(`Read-back mismatch: ${item.name}, ${item.status}, pin ${item.coordinates ? 'kept' : 'missing'}`)
   }
   return item
 }

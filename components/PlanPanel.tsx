@@ -78,6 +78,8 @@ interface Props {
   tasks: Loaded<TripTask[]>
   legsError: string | null
   day: PlanDay | null
+  /** Set while the map colours pins by day: the same colour marks the day here. */
+  dayColour?: (date: string) => string | undefined
   numbers: Map<string, number>
   onSelectDate: (date: string | null) => void
   selected: TripItem | null
@@ -117,7 +119,7 @@ export default function PlanPanel(props: Props) {
   return day ? <DayView {...props} day={day} /> : <TripView {...props} />
 }
 
-function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hidden, onToggleSection, matches, groups, onPickGroup, onClearFilters }: Props) {
+function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hidden, onToggleSection, matches, groups, onPickGroup, onClearFilters, dayColour }: Props) {
   const openTasks = tasks.ok ? tasks.value : []
   const todoCount = openTasks.length + plan.toBook.length
   return (
@@ -198,6 +200,7 @@ function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hi
               return (
                 <button key={d.date} onClick={() => onSelectDate(d.date)} className="block w-full rounded-lg border border-white/10 px-3 py-2 text-left transition-colors hover:bg-white/5">
                   <div className="flex items-baseline gap-2">
+                    {dayColour?.(d.date) && <span className="h-2.5 w-2.5 flex-shrink-0 self-center rounded-full" style={{ background: dayColour(d.date) }} />}
                     <span className="text-sm font-semibold text-amber-300">{formatLongDate(d.date, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
                     <span className="truncate text-[11px] text-white/35">{d.leg}</span>
                     {dayTodo > 0 && <span className="ml-auto flex-shrink-0 rounded-full bg-orange-400/15 px-1.5 text-[10px] text-orange-300">{dayTodo} to do</span>}
@@ -416,7 +419,7 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
 // Compact status control for the map popup: a small dropdown where the status
 // pill was. Elisa, 2026-10-18: "for the planned vs. booked. you can make a
 // small drop down next to assigned", and three choices instead of four.
-// Day and time appear only once something changes.
+// Day and time show for anything with a day; Save appears once something changes.
 
 type Choice = 'idea' | 'planned' | 'booked'
 const CHOICE_STATUS: Record<Choice, EditableStatus> = { idea: 'Shortlisted', planned: 'Assigned', booked: 'Confirmed' }
@@ -491,7 +494,7 @@ export function StatusControl({ item, dates, defaultDate, passcode, onSaved }: {
         <option value="planned">Assigned</option>
         <option value="booked">Confirmed</option>
       </select>
-      {dirty && (
+      {(dirty || dated) && (
         <div style={{ width: '100%', display: 'grid', gap: 6, marginTop: 4 }}>
           {dated && (
             <div style={{ display: 'flex', gap: 6 }}>
@@ -509,10 +512,10 @@ export function StatusControl({ item, dates, defaultDate, passcode, onSaved }: {
           {choice === 'booked' && (
             <input value={confirmation} onChange={e => setConfirmation(e.target.value)} placeholder="Confirmation #" style={input} />
           )}
-          <button onClick={() => send(CHOICE_STATUS[choice])} disabled={busy || (dated && !date)}
+          {dirty && <button onClick={() => send(CHOICE_STATUS[choice])} disabled={busy || (dated && !date)}
             style={{ fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 6, border: 'none', background: '#111827', color: '#fff', cursor: 'pointer', opacity: busy ? 0.5 : 1 }}>
             {busy ? 'Saving...' : 'Save'}
-          </button>
+          </button>}
         </div>
       )}
       {error && <div style={{ width: '100%', fontSize: 11, color: '#dc2626' }}>{error}</div>}
