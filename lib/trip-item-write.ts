@@ -14,6 +14,7 @@ import type { TripItem } from './types'
  *   - back to Shortlisted / Researching clears BOTH date fields (one stray
  *     legacy `Date` kept Vienna out of leg mode on 2026-09-07);
  *   - Drop is `Cancelled`. Nothing is ever deleted.
+ *   - Notes are never touched: they hold what is needed on the day, not a log.
  */
 
 export const EDITABLE_STATUSES = ['Researching', 'Shortlisted', 'Assigned', 'Reservation Pending', 'Confirmed', 'Cancelled'] as const
@@ -86,24 +87,11 @@ function richText(text: string) {
   return text ? [{ type: 'text', text: { content: text.slice(0, MAX_TEXT) } }] : []
 }
 
-/** Existing Notes runs kept as they are, with one stamp line added. */
-function stampedNotes(page: any, stamp: string) {
-  const runs: any[] = page.properties?.['Notes']?.rich_text ?? []
-  const kept = runs.map(r => ({
-    type: 'text',
-    text: { content: r.plain_text, link: r.href ? { url: r.href } : null },
-    annotations: r.annotations,
-  }))
-  const lead = runs.length ? '\n' : ''
-  return [...kept, { type: 'text', text: { content: `${lead}${stamp}` } }]
-}
-
 export async function applyStatusChange(
   notion: Client,
   target: TripItemPage,
   change: StatusChange,
   trip: { departureDate: string | null; returnDate: string | null } | null,
-  today: string,
 ): Promise<TripItem> {
   const { page } = target
   const isHotel = page.properties?.['Type']?.select?.name === 'Hotel'
@@ -135,10 +123,6 @@ export async function applyStatusChange(
   if (change.time !== undefined && DATED.has(change.status)) properties['Time'] = { rich_text: richText(change.time) }
   if (change.confirmationNumber !== undefined) properties['Confirmation #'] = { rich_text: richText(change.confirmationNumber) }
   if (change.bookedVia !== undefined) properties['Booked Via'] = { rich_text: richText(change.bookedVia) }
-
-  const label = change.status === 'Cancelled' ? 'dropped' : `set to ${change.status}`
-  const when = change.date ? ` for ${change.date}${change.endDate ? ` to ${change.endDate}` : ''}` : ''
-  properties['Notes'] = { rich_text: stampedNotes(page, `[map ${today}] ${label}${when}`) }
 
   await notion.pages.update({ page_id: page.id, properties })
 

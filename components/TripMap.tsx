@@ -61,8 +61,11 @@ export interface MarkerStyle {
  * the restaurant/activity so you cant tell whats a restaurant/activity".
  *   Confirmed               thick solid white ring
  *   Assigned / Res. Pending thick dashed white ring
- *   Shortlisted / Researching  no ring, faded
+ *   Shortlisted / Researching  grey, smaller; the glyph still says the type
+ * Elisa, 2026-12-23: "things assigned in bold color and not assigned in
+ * greyed out colors".
  */
+const UNASSIGNED_GREY = '#6B7280'
 export function markerStyle(item: TripItem): MarkerStyle {
   const meta = TYPE_META[item.type ?? 'Other'] ?? TYPE_META.Other
   const base = { bg: meta.color, border: '#ffffff', glyph: meta.glyph }
@@ -70,7 +73,7 @@ export function markerStyle(item: TripItem): MarkerStyle {
     case 'Confirmed': return { ...base, ring: '3px solid' }
     case 'Assigned':
     case 'Reservation Pending': return { ...base, ring: '3px dashed' }
-    default: return { ...base, border: meta.color, ring: '2px solid', opacity: 0.6, size: 26 }
+    default: return { ...base, bg: UNASSIGNED_GREY, border: '#9ca3af', ring: '1.5px solid', opacity: 0.85, size: 26 }
   }
 }
 
@@ -159,6 +162,7 @@ function MapContent({
   fitScopeIds,
   pinFilter,
   bubblesTakePinColour = false,
+  standsAlone,
   popupExtra,
   cards,
   onIdle,
@@ -186,6 +190,8 @@ function MapContent({
   /** A bubble takes the colour most of its pins have, instead of the one blue.
       Around Town asks for it, so its legend means something on a bubble too. */
   bubblesTakePinColour?: boolean
+  /** Pins that are never grouped into a count bubble. The trip map keeps assigned and booked items out, so they stay visible at any zoom. */
+  standsAlone?: (item: TripItem) => boolean
   /** Replaces the status pill in a pin's popup. The trip Plan tab puts its
       Idea / Planned / Booked dropdown here, so it works straight from the map. */
   popupExtra?: (item: TripItem) => React.ReactNode
@@ -220,6 +226,7 @@ function MapContent({
   const clustererRef = useRef<MarkerClusterer | null>(null)
   const bubbleColourRef = useRef(bubblesTakePinColour)
   bubbleColourRef.current = bubblesTakePinColour
+  const aloneIdsRef = useRef<Set<string>>(new Set())
   const imperativeMarkersRef = useRef<globalThis.Map<string, google.maps.marker.AdvancedMarkerElement>>(new globalThis.Map())
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
@@ -504,6 +511,8 @@ function MapContent({
               background = most
               ink = isLight(most) ? '#111827' : '#fff'
             }
+          } else if (markers?.length && markers.every(m => pinColours.get(m) === UNASSIGNED_GREY)) {
+            background = UNASSIGNED_GREY
           }
           div.style.cssText = `
             width: ${size}px; height: ${size}px; border-radius: 50%;
@@ -514,7 +523,8 @@ function MapContent({
             box-shadow: 0 2px 8px rgba(0,0,0,0.3);
           `
           div.textContent = String(count)
-          return new google.maps.marker.AdvancedMarkerElement({ position, content: div })
+          // Below every single pin, so an assigned pin is never hidden under a bubble.
+          return new google.maps.marker.AdvancedMarkerElement({ position, content: div, zIndex: 0 })
         },
       },
     })
@@ -534,16 +544,23 @@ function MapContent({
         clustererRef.current.removeMarker(marker)
         marker.map = null
         prev.delete(id)
+        aloneIdsRef.current.delete(id)
       }
     }
 
     // Add new markers
     const newMarkers: google.maps.marker.AdvancedMarkerElement[] = []
     for (const item of withCoords) {
+      const alone = standsAlone?.(item) ?? false
       const existing = prev.get(item.id)
       if (existing) {
         // A saved edit can move a pin; the marker follows it.
         existing.position = item.coordinates!
+        // A status saved from the Plan tab can move it in or out of the bubbles.
+        if (alone !== aloneIdsRef.current.has(item.id)) {
+          if (alone) { clustererRef.current.removeMarker(existing); existing.map = map; aloneIdsRef.current.add(item.id) }
+          else { existing.map = null; clustererRef.current.addMarker(existing); aloneIdsRef.current.delete(item.id) }
+        }
         continue
       }
       const style = styleFor(item)
@@ -560,6 +577,7 @@ function MapContent({
         position: item.coordinates!,
         content: pin,
         title: item.name,
+        zIndex: (style.opacity ?? 1) < 1 ? 0 : 1,
       })
       // Without `branches`: a tapped pin is one spot, and zooms to itself.
       marker.addListener('gmp-click', () => {
@@ -576,12 +594,13 @@ function MapContent({
       })
       pinColours.set(marker, style.bg)
       prev.set(item.id, marker)
-      newMarkers.push(marker)
+      if (alone) { marker.map = map; aloneIdsRef.current.add(item.id) }
+      else newMarkers.push(marker)
     }
     if (newMarkers.length > 0) {
       clustererRef.current.addMarkers(newMarkers)
     }
-  }, [map, markerLib, mapped])
+  }, [map, markerLib, mapped, standsAlone])
 
   // Highlight selected marker in clusterer. Also re-applies the whole style,
   // because a marker is built once per item: a status saved from the Plan tab,
@@ -733,8 +752,9 @@ function MapContent({
               <div style={{
                 fontSize: 12, color: '#374151', lineHeight: 1.5,
                 marginBottom: 10, borderTop: '1px solid #f3f4f6', paddingTop: 8,
+                whiteSpace: 'pre-line',
               }}>
-                {selected.notes.length > 220 ? selected.notes.slice(0, 220) + '…' : selected.notes}
+                {selected.notes.length > 320 ? selected.notes.slice(0, 320) + '…' : selected.notes}
               </div>
             )}
 
@@ -786,12 +806,14 @@ interface Props {
   fitScopeIds?: Set<string>
   pinFilter?: (pin: { id: string; lat: number; lng: number }) => boolean
   bubblesTakePinColour?: boolean
+  /** Pins that are never grouped into a count bubble. The trip map keeps assigned and booked items out, so they stay visible at any zoom. */
+  standsAlone?: (item: TripItem) => boolean
   popupExtra?: (item: TripItem) => React.ReactNode
   cards?: TripItem[]
   onIdle?: (center: { lat: number; lng: number }) => void
 }
 
-export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, popupExtra, cards, onIdle }: Props) {
+export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, cards, onIdle }: Props) {
   const mapped = items.filter(i => i.coordinates)
 
   const center = userLocation ?? (mapped.length > 0
@@ -818,7 +840,7 @@ export default function TripMap({ items, apiKey, selected, onSelect, userLocatio
         clickableIcons={false}
         onClick={() => onSelect(null)}
       >
-        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} popupExtra={popupExtra} cards={cards} onIdle={onIdle} />
+        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} cards={cards} onIdle={onIdle} />
       </Map>
     </APIProvider>
   )

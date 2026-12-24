@@ -197,10 +197,7 @@
     "lat": 43.6123886,
     "lng": 11.1916161
   },
-  "geocode:any grand coffeehouse or hotel with the broadcast on, vienna:AT": {
-    "lat": 48.1997868,
-    "lng": 16.3681755
-  },
+  "geocode:any grand coffeehouse or hotel with the broadcast on, vienna:AT": null,
   "geocode:any grand coffeehouse or hotel with the broadcast on, vienna:any": null,
   "geocode:arlo grey by kristen kish, downtown:US": null,
   "geocode:arlo grey by kristen kish, downtown:any": {
@@ -413,14 +410,8 @@
     "lat": 25.1365694,
     "lng": 121.50715
   },
-  "geocode:belvedere, landstrasse, vienna:AT": {
-    "lat": 48.1868888,
-    "lng": 16.3796545
-  },
-  "geocode:belvedere, landstrasse, vienna:any": {
-    "lat": 48.19153619999999,
-    "lng": 16.380992
-  },
+  "geocode:belvedere, landstrasse, vienna:AT": null,
+  "geocode:belvedere, landstrasse, vienna:any": null,
   "geocode:benjamin schmitt, paris:FR": {
     "lat": 48.87993179999999,
     "lng": 2.3349892
@@ -4028,14 +4019,8 @@
   },
   "geocode:rhônexpress – lyon part-dieu → lys, burgundy (beaune):FR": null,
   "geocode:rhônexpress – lyon part-dieu → lys, burgundy (beaune):any": null,
-  "geocode:ringstrasse, vienna:AT": {
-    "lat": 48.4074096,
-    "lng": 15.5964603
-  },
-  "geocode:ringstrasse, vienna:any": {
-    "lat": 48.4074096,
-    "lng": 15.5964603
-  },
+  "geocode:ringstrasse, vienna:AT": null,
+  "geocode:ringstrasse, vienna:any": null,
   "geocode:rissai valley, a ritz-carlton reserve, qing cheng mountain:CN": null,
   "geocode:ristorante cheo, genova:IT": null,
   "geocode:ristorante cheo, genova:any": null,
@@ -4859,14 +4844,8 @@
     "lat": 47.7986108,
     "lng": 13.0431615
   },
-  "geocode:wienzeile, between wieden and mariahilf, vienna:AT": {
-    "lat": 48.1886673,
-    "lng": 16.3404694
-  },
-  "geocode:wienzeile, between wieden and mariahilf, vienna:any": {
-    "lat": 48.1886673,
-    "lng": 16.3404694
-  },
+  "geocode:wienzeile, between wieden and mariahilf, vienna:AT": null,
+  "geocode:wienzeile, between wieden and mariahilf, vienna:any": null,
   "geocode:wollzeile, innere stadt, vienna:AT": {
     "lat": 48.2084516,
     "lng": 16.3761131

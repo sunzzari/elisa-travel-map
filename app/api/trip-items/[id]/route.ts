@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { authorize } from '@/lib/edit-auth'
 import { notionFor } from '@/lib/places-write'
-import { todayInZone } from '@/lib/day'
 import { applyStatusChange, parseStatusChange, tripItemPage, StatusInputError } from '@/lib/trip-item-write'
 
 /** Change a Trip Item's status from the Plan tab. Same passcode as Around Town. */
@@ -41,7 +40,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   let item
   try {
-    item = await applyStatusChange(notion, target, change, trip, todayInZone(timeZone))
+    item = await applyStatusChange(notion, target, change, trip)
   } catch (err) {
     if (err instanceof StatusInputError) return NextResponse.json({ error: err.message }, { status: 400 })
     console.error('Trip item status change failed:', err)

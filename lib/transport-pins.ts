@@ -1,6 +1,6 @@
 import type { BranchPin } from './saved-pins'
 import type { Coordinates, TripItem } from './types'
-import { LOOKUP_CACHE_SECONDS } from './place-lookup'
+import { LOOKUP_CACHE_SECONDS, areaAroundPins, bboxOf } from './place-lookup'
 
 /**
  * Where a flight or train goes on the map: a pin where it LEAVES and a pin
@@ -32,9 +32,10 @@ export const TRANSPORT_TYPES = new Set(['Flight', 'Train'])
  * says only the city ("to Vienna"), and Vienna has several main stations; the
  * notes say which one. Two named stations win over the name's cities.
  */
-const STATION_PHRASE = /((?:\p{Lu}[\p{L}.'-]*\s+){0,3}(?:Hbf|Hauptbahnhof|\p{Lu}?[\p{L}]*bahnhof|Station|Gare(?:\s+(?:de|du|d')\s*\p{L}+)?|Stazione(?:\s+\p{L}+)*|Centraal|Central Station))/gu
+const STATION_PHRASE = /((?:\p{Lu}[\p{L}.'-]*\s+){0,3}(?:Hbf|Hauptbahnhof|\p{Lu}?[\p{L}]*bahnhof|Bahnhof|[Ss]tation|Gare(?:\s+(?:de|du|d')\s*\p{L}+)?|Stazione(?:\s+\p{L}+)*|Centraal|Central Station))/gu
 export function stationsInText(text: string): string[] {
-  const found = [...text.matchAll(STATION_PHRASE)].map(m => m[1].trim())
+  // "to the station" names no station: the word needs a name in front of it.
+  const found = [...text.matchAll(STATION_PHRASE)].map(m => m[1].trim()).filter(s => /\s/.test(s) || !/^(?:station|bahnhof)$/i.test(s))
   return found.filter((s, i) => found.indexOf(s) === i)
 }
 
@@ -72,9 +73,14 @@ async function photon(params: Record<string, string>): Promise<any[]> {
   return res.ok ? ((await res.json()).features ?? []) : []
 }
 
+const STATION_FENCE_KM = 150
+
 /** A station as the booking names it ("Salzburg Hbf", "Wien Westbahnhof"). */
-async function station(named: string): Promise<{ name: string; pin: Coordinates } | null> {
-  const hit = (await photon({ q: named.replace(/\bhbf\b/i, 'Hauptbahnhof'), osm_tag: 'railway:station', limit: '1' }))[0]
+async function station(named: string, near: Coordinates[] = []): Promise<{ name: string; pin: Coordinates } | null> {
+  // Fenced to the trip's own pins when it has any: unfenced, "Vienna Airport
+  // station" came back as Airport Station in Boston (2026-12-23).
+  const area = areaAroundPins('', near, STATION_FENCE_KM)
+  const hit = (await photon({ q: named.replace(/\bhbf\b/i, 'Hauptbahnhof'), osm_tag: 'railway:station', limit: '1', ...(area ? { bbox: bboxOf(area) } : {}) }))[0]
   return hit ? { name: hit.properties.name as string, pin: { lat: +hit.geometry.coordinates[1].toFixed(6), lng: +hit.geometry.coordinates[0].toFixed(6) } } : null
 }
 
@@ -93,10 +99,10 @@ export function bookedEnds(item: TripItem): [string, string] | null {
 }
 
 /** Departure pin plus the arrival as a second pin, or null if either end is unknown. */
-export async function transportPins(item: TripItem): Promise<{ pin: Coordinates; arrival: BranchPin } | null> {
+export async function transportPins(item: TripItem, near: Coordinates[] = []): Promise<{ pin: Coordinates; arrival: BranchPin } | null> {
   const ends = bookedEnds(item)
   if (!ends) return null
-  const find = item.type === 'Flight' ? airport : station
+  const find = item.type === 'Flight' ? airport : (named: string) => station(named, near)
   const from = await find(ends[0])
   if (!from) return null
   const to = await find(ends[1])

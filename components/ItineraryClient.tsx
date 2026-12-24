@@ -13,6 +13,7 @@ import { buildPlan, groupOf, stopNumbers, GROUPS, ALL_GROUPS, type Group } from 
 import { haversineKm } from '@/lib/geo'
 import type { Trip, TripItem, ItemType, TripLeg, TripTask, PackingItem, Loaded } from '@/lib/types'
 import type { UserLocation } from '@/lib/geo'
+import { reservationTag, firstLine, laterLines, clockLabel, type ReservationTag } from '@/lib/row-text'
 
 // Map-first day view.
 //
@@ -70,6 +71,8 @@ interface Props {
   packing: Loaded<PackingItem[]>
   apiKey: string
 }
+
+const assignedOrBooked = (item: TripItem) => { const g = groupOf(item); return g === 'booked' || g === 'planned' }
 
 export default function ItineraryClient({ trip, items: loadedItems, legs: legRows, tasks, packing, apiKey }: Props) {
   // A status saved from the Plan tab shows at once; the page itself catches up
@@ -441,6 +444,30 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     }
   }
 
+  // One tap to "activities not assigned" or "restaurants not assigned", across
+  // every day. Elisa, 2026-12-23: "filter for things like activities that
+  // arent assigned or restaruants that arent assigned. not filtered by day."
+  const unassignedByType = useMemo(
+    () => TYPE_ORDER
+      .map(type => ({ type, count: liveItems.filter(i => groupOf(i) === 'considering' && (i.type ?? 'Other') === type).length }))
+      .filter(t => t.count > 0),
+    [liveItems]
+  )
+  const unassignedOnly = (type: ItemType) =>
+    !selectedDate && groups.size === 1 && groups.has('considering') &&
+    TYPE_ORDER.every(t => hiddenTypes.has(t) === (t !== type))
+  function showUnassigned(type: ItemType) {
+    if (unassignedOnly(type)) {
+      setGroups(new Set(ALL_GROUPS))
+      setHiddenTypes(new Set())
+    } else {
+      setGroups(new Set<Group>(['considering']))
+      setHiddenTypes(new Set(TYPE_ORDER.filter(t => t !== type)))
+      setSelectedDate(null)
+    }
+    setSelected(null)
+  }
+
   function toggleType(type: ItemType) {
     setHiddenTypes(prev => {
       const next = new Set(prev)
@@ -693,6 +720,22 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           active={groups.size !== ALL_GROUPS.length}
           onClick={() => { setGroups(new Set(ALL_GROUPS)); setSelected(null) }}
         />
+        {unassignedByType.map(({ type, count }) => {
+          const on = unassignedOnly(type)
+          return (
+            <button
+              key={type}
+              onClick={() => showUnassigned(type)}
+              aria-pressed={on}
+              className={`flex flex-shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+                on ? 'border-white bg-white text-gray-950' : 'border-white/25 text-white/70 hover:bg-white/10'
+              }`}
+            >
+              <span>{(TYPE_META[type] ?? TYPE_META.Other).glyph}</span>
+              {type} not assigned <span className="opacity-60">{count}</span>
+            </button>
+          )
+        })}
       </div>
 
       {/* Type chips. Only the types actually present, so a Ferry toggle never
@@ -780,6 +823,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
             onRecenterReady={onRecenterReady}
             fitKey={fitKey}
             styleFor={view !== 'trip' ? planStyle : undefined}
+            standsAlone={assignedOrBooked}
             cards={q ? searchResults : undefined}
             fitScopeIds={q ? undefined : view !== 'trip' ? planFitIds : effectiveSelected ? undefined : allDaysFitIds}
             popupExtra={view !== 'trip' ? item => (
@@ -872,7 +916,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
               </p>
             </>
           ) : visiblePlans.map(plan => (
-            <DaySection key={plan.dateString} plan={plan} onSelect={setSelected} selected={selected} today={today} matches={matches} byLeg={byLeg} />
+            <DaySection key={plan.dateString} plan={plan} onSelect={setSelected} selected={selected} today={today} matches={matches} byLeg={byLeg} picked={effectiveSelected !== null} />
           ))}
 
           <UnmappedList
@@ -896,20 +940,55 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   )
 }
 
-function DaySection({ plan, selected, onSelect, today, matches, byLeg }: {
+const TAG_STYLE: Record<ReservationTag, string> = {
+  Reserved: 'border-green-400/40 bg-green-400/10 text-green-300',
+  'No reservation': 'border-white/20 text-white/60',
+  Possible: 'border-dashed border-white/25 text-white/45',
+}
+
+function Tag({ item }: { item: TripItem }) {
+  const tag = reservationTag(item)
+  return (
+    <span className={`mt-0.5 flex-shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${TAG_STYLE[tag]}`}>
+      {tag}
+    </span>
+  )
+}
+
+function Details({ item }: { item: TripItem }) {
+  const more = laterLines(item.notes)
+  const where = [item.venue && item.venue !== item.name ? item.venue : null, item.address].filter(Boolean).join(' - ')
+  return (
+    <div className="pb-2 pt-1 text-xs leading-relaxed">
+      {more && <p className="whitespace-pre-line text-white/70">{more}</p>}
+      {where && <p className="mt-1.5 text-white/40">{where}</p>}
+      {item.confirmationNumber && <p className="mt-1.5 tabular-nums text-green-400">Confirmation {item.confirmationNumber}</p>}
+      {item.bookedVia && <p className="text-white/40">Booked via {item.bookedVia}</p>}
+      <a href={mapsHref(item)} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-amber-400 hover:underline">
+        Directions
+      </a>
+    </div>
+  )
+}
+
+function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked }: {
   plan: DayPlan
   selected: TripItem | null
-  onSelect: (i: TripItem) => void
+  onSelect: (i: TripItem | null) => void
   today: string
   matches: (i: TripItem) => boolean
   byLeg: boolean
+  picked: boolean
 }) {
-  const timeline = plan.timeline.filter(p => matches(p.item))
-  const anytime = plan.anytime.filter(p => matches(p.item))
+  // A booked hotel has its own card; as a row it would repeat every night.
+  const isRow = (p: PlannedItem) => matches(p.item) && (byLeg || p.item.type !== 'Hotel')
+  const timeline = plan.timeline.filter(isRow)
+  const anytime = plan.anytime.filter(isRow)
   const options = plan.options.filter(matches)
   const needsBooking = plan.needsBooking.filter(matches)
-  const hotel = plan.hotel && matches(plan.hotel) ? plan.hotel : null
-  const filtered = timeline.length === 0 && anytime.length === 0 && options.length === 0
+  const hotels = byLeg ? [] : [...plan.timeline, ...plan.anytime].filter(p => p.item.type === 'Hotel' && matches(p.item))
+  const filtered = timeline.length === 0 && anytime.length === 0 && options.length === 0 && hotels.length === 0
+  const optionTypes = TYPE_ORDER.filter(t => options.some(i => (i.type ?? 'Other') === t))
 
   return (
     <section className="border-b border-white/10 px-4 py-4 last:border-b-0">
@@ -933,22 +1012,30 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg }: {
         </div>
       )}
 
-      {hotel && (
-        <button onClick={() => onSelect(hotel)} className={`mb-3 block w-full rounded-lg border border-blue-400/30 bg-blue-400/10 px-3 py-2 text-left ${plan.dateString < today ? 'opacity-50' : ''}`}>
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
-            {plan.dateString < today ? 'Stayed here' : 'Sleeping tonight'}
-          </p>
-          <p className="text-sm font-semibold text-white">{hotel.name}</p>
-          {hotel.address && <p className="text-xs text-white/45">{hotel.address}</p>}
-          {hotel.confirmationNumber && (
-            <p className="text-xs font-semibold text-green-400">{hotel.confirmationNumber}{hotel.bookedVia ? ` - ${hotel.bookedVia}` : ''}</p>
-          )}
-        </button>
-      )}
+      {hotels.map(({ item, time }) => {
+        const open = selected?.id === item.id
+        const checkIn = (item.assignedToDate ?? item.date) === plan.dateString
+        const past = plan.dateString < today
+        return (
+          <div key={item.id} className={`mb-3 rounded-lg border border-blue-400/30 bg-blue-400/10 px-3 ${past ? 'opacity-50' : ''}`}>
+            <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className="flex w-full items-start gap-2.5 py-2 text-left">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+                  {past ? 'Stayed here' : checkIn ? ['Check in', clockLabel(time)].filter(Boolean).join(' ') : 'Sleeping tonight'}
+                </span>
+                <span className="block text-sm font-semibold text-white">{item.name}</span>
+                {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
+              </span>
+              <Tag item={item} />
+            </button>
+            {open && <Details item={item} />}
+          </div>
+        )
+      })}
 
       {timeline.length === 0 && anytime.length === 0 && !byLeg && (
         <p className="text-sm text-white/40">
-          {filtered ? 'Nothing on this day matches the filters.' : 'Nothing scheduled. Anything on the map is fair game.'}
+          {filtered ? 'Nothing on this day matches the filters.' : 'Nothing scheduled.'}
         </p>
       )}
 
@@ -959,27 +1046,37 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg }: {
       <Rows planned={anytime} showTime={timeline.length > 0} selected={selected} onSelect={onSelect} today={today} dayDate={plan.dateString} />
 
       {options.length > 0 && (
-        byLeg ? (
-          <div className="mt-1">
-            {options.map(item => (
-              <button
-                key={item.id}
-                onClick={() => onSelect(item)}
-                className={`flex w-full gap-2.5 rounded-md px-1.5 py-2 text-left transition-colors ${
-                  selected?.id === item.id ? 'bg-amber-400/10' : 'hover:bg-white/5'
-                }`}
-              >
-                <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full" style={{ background: STATUS_DOT[item.status ?? ''] ?? '#8E8E93' }} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-white">{item.name}</span>
-                  {item.notes && <span className="mt-0.5 block truncate text-xs text-white/45">{item.notes}</span>}
-                </span>
-              </button>
+        byLeg || picked ? (
+          <div className={byLeg ? 'mt-1' : 'mt-3 border-t border-white/10 pt-3'}>
+            {!byLeg && (
+              <p className="pb-1 text-[10px] font-semibold uppercase tracking-wider text-white/35">
+                Possible{plan.legCity ? ` in ${plan.legCity}` : ''} - {options.length}
+              </p>
+            )}
+            {optionTypes.map(type => (
+              <div key={type}>
+                {optionTypes.length > 1 && <p className="pb-0.5 pt-2 text-[11px] font-semibold text-white/50">{type}</p>}
+                {options.filter(i => (i.type ?? 'Other') === type).map(item => {
+                  const open = selected?.id === item.id
+                  return (
+                    <div key={item.id} className={`rounded-md px-1.5 ${open ? 'bg-amber-400/10' : 'hover:bg-white/5'}`}>
+                      <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className="flex w-full items-start gap-2.5 py-1.5 text-left">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium text-white">{item.name}</span>
+                          {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
+                        </span>
+                        {byLeg && <Tag item={item} />}
+                      </button>
+                      {open && <Details item={item} />}
+                    </div>
+                  )
+                })}
+              </div>
             ))}
           </div>
         ) : (
           <p className="mt-3 border-t border-white/10 pt-2 text-xs text-white/35">
-            {options.length} more nearby on the map, not scheduled
+            {options.length} possible{plan.legCity ? ` in ${plan.legCity}` : ''}, listed on the day
           </p>
         )
       )}
@@ -991,7 +1088,7 @@ function Rows({ planned, showTime, selected, onSelect, today, dayDate }: {
   planned: PlannedItem[]
   showTime: boolean
   selected: TripItem | null
-  onSelect: (i: TripItem) => void
+  onSelect: (i: TripItem | null) => void
   today: string
   dayDate: string
 }) {
@@ -1001,45 +1098,25 @@ function Rows({ planned, showTime, selected, onSelect, today, dayDate }: {
         // Dimmed ONLY when it is Confirmed and its day is finished in the
         // trip's timezone. A plan is not evidence that it happened.
         const done = isDone(dayDate, item.status, today)
+        const open = selected?.id === item.id
         return (
-        <button
-          key={item.id}
-          onClick={() => onSelect(item)}
-          className={`flex w-full gap-2.5 rounded-md px-1.5 py-2 text-left transition-colors ${
-            selected?.id === item.id ? 'bg-amber-400/10' : 'hover:bg-white/5'
-          } ${done ? 'opacity-40' : ''}`}
-        >
-          {showTime && (
-            // A rough word renders as the word, dimmer and smaller. It is never
-            // shown as the clock time it was anchored to for sorting.
-            <span className={`w-14 flex-shrink-0 tabular-nums ${time.exact ? 'text-[13px] text-white' : 'text-[11px] text-white/40'}`}>
-              {time.label ?? ''}
-            </span>
-          )}
-          <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full" style={{ background: STATUS_DOT[item.status ?? ''] ?? '#8E8E93' }} />
-          <span className="min-w-0 flex-1">
-            <span className={`block text-sm font-medium text-white ${done ? 'line-through decoration-white/30' : ''}`}>{item.name}</span>
-            <span className="block text-xs text-white/40">
-              {[item.type, item.venue && item.venue !== item.name ? item.venue : null].filter(Boolean).join(' - ')}
-            </span>
-            {item.address && <span className="block text-xs text-white/40">{item.address}</span>}
-            {item.notes && <span className="mt-1 block text-xs leading-relaxed text-white/60">{item.notes}</span>}
-            {(item.confirmationNumber || item.bookedVia) && (
-              <span className="mt-1 block text-xs font-semibold tabular-nums text-green-400">
-                {[item.confirmationNumber, item.bookedVia].filter(Boolean).join(' - ')}
+          <div key={item.id} className={`rounded-md px-1.5 ${open ? 'bg-amber-400/10' : 'hover:bg-white/5'} ${done ? 'opacity-40' : ''}`}>
+            <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className="flex w-full items-start gap-2.5 py-2 text-left">
+              {showTime && (
+                // A rough word renders as the word, dimmer and smaller. It is never
+                // shown as the clock time it was anchored to for sorting.
+                <span className={`w-16 flex-shrink-0 tabular-nums ${time.exact ? 'text-[13px] text-white' : 'pt-0.5 text-[11px] text-white/45'}`}>
+                  {clockLabel(time)}
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className={`block text-sm font-medium text-white ${done ? 'line-through decoration-white/30' : ''}`}>{item.name}</span>
+                {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
               </span>
-            )}
-            <a
-              href={mapsHref(item)}
-              target="_blank"
-              rel="noreferrer"
-              onClick={e => e.stopPropagation()}
-              className="mt-1 inline-block text-xs text-amber-400 hover:underline"
-            >
-              Directions
-            </a>
-          </span>
-        </button>
+              <Tag item={item} />
+            </button>
+            {open && <div className={showTime ? 'pl-[4.625rem]' : ''}><Details item={item} /></div>}
+          </div>
         )
       })}
     </>

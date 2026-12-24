@@ -51,9 +51,10 @@ async function pinTransport(items: TripItem[]): Promise<void> {
     now - (unpinnable.get(i.id + '|' + i.name) ?? 0) > RETRY_AFTER_MS
   ).slice(0, 3)
 
+  const near = items.filter(i => i.coordinates && !TRANSPORT_TYPES.has(i.type ?? '')).map(i => i.coordinates!)
   for (const item of waiting) {
     try {
-      const found = await transportPins(item)
+      const found = await transportPins(item, near)
       if (!found) { unpinnable.set(item.id + '|' + item.name, now); continue }
       await notion.pages.update({ page_id: item.id, properties: pinProperties(found.pin, [found.arrival]) })
       item.coordinates = found.pin

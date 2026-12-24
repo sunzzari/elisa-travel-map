@@ -2,6 +2,13 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-12-23
+
+- `3:20pm` **Map: unassigned pins are grey, one tap to "not assigned"** - Elisa: "it should be easy to see all things on the map and filter for things like activities that arent assigned or restaruants that arent assigned. not filtered by day", "things assigned in bold color and not assigned in greyed out colors". Shortlisted pins are grey; assigned and booked keep their type colour. New chips after Select all: "Activity not assigned N", "Restaurant not assigned N", one per type that has any. Assigned and booked pins are never grouped into a count bubble and draw above it; a bubble of only unassigned pins is grey. Web map only.
+- `4:10pm` **Old pin table: 4 wrong Vienna places blanked** - Elisa: "Fix them". The Ring tram pin sat in Krems, Naschmarkt and Belvedere gardens were off, the concert broadcast pointed at a bar. Naschmarkt and Belvedere now carry an address and a saved pin; the other two have no single place and show under "without a location".
+- `3:20pm` **Train stations: reads "Vienna Airport station", search stays near the trip** - the airport train had no pin because the lookup wanted a capital "Station"; unfenced, that name returned a station in Boston. Station searches are now fenced to 150 km around the trip's own pins. Feeds the phone's trip pins too, no app release.
+- `3:20pm` **Trip tab: short rows** - Elisa: "all of the text isn't so verbose", "really clear what has a reservation already made, what doesn't, and what are possible activities". Each row is time, name, a word tag (Reserved / No reservation / Possible) and line 1 of Notes; details on tap; a picked day lists its city's ideas; a booked hotel is a card, not a row every night. The map popup keeps line breaks. A status save no longer adds a dated line to Notes. Line 1 of a closed row stops at two lines; tap the row for the rest.
+
 ## 2026-12-21
 
 - **Tech Overflow pouch** - Elisa: "international adapters are in the tech overflow pouch along with luggage scale and chromecast". New Notion `Pouch` option, listed after Tech in the packing screen and the add-an-item menu.
