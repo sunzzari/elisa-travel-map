@@ -54,6 +54,10 @@ export function firstLine(notes: string): string {
   return cleanNotes(notes).split('\n')[0] ?? ''
 }
 
+export function laterLines(notes: string): string[] {
+  return cleanNotes(notes).split('\n').slice(1)
+}
+
 /** A range or a rough word is left as typed. */
 export function clockLabel(time: ParsedTime): string {
   if (!time.label) return ''

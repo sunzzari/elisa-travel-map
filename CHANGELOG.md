@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-12-24
+
+- `2:12pm` **Trip tab: a reserved row shows its day-of lines when opened** - Elisa: "Show day-of lines". An opened row tagged Reserved lists the rest of its Notes under line 1: seats, stations, meeting point, arrive-by time, name on the booking, phone. Closed rows, the pin popup and rows tagged No reservation or Possible still show line 1 only. Trip pages only; the phone app is unchanged.
+
 ## 2026-12-23
 
 - `9:15pm` **Trip map: Reset view** - Elisa: "there should be a reset to default view to go back to default filters". A button beside the recenter control, amber when anything is changed. One tap returns All days, every status, type and city chip on, search empty, calendar off, Near me off, Ask results and an unsaved looked-up place cleared, Colour = Day, and the map framed on the whole trip. The Plan or Trip tab stays as it is. Trip pages only.

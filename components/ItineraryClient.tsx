@@ -13,7 +13,7 @@ import { buildPlan, groupOf, stopNumbers, GROUPS, ALL_GROUPS, type Group } from 
 import { haversineKm } from '@/lib/geo'
 import { ADDABLE_TYPES, type AddableType, type Trip, type TripItem, type ItemType, type TripLeg, type TripTask, type PackingItem, type Loaded } from '@/lib/types'
 import type { UserLocation } from '@/lib/geo'
-import { reservationTag, cleanNotes, firstLine, clockLabel, type ReservationTag } from '@/lib/row-text'
+import { reservationTag, cleanNotes, firstLine, laterLines, clockLabel, type ReservationTag } from '@/lib/row-text'
 import { dayFrame } from '@/lib/frame'
 
 // Map-first day view.
@@ -1260,8 +1260,10 @@ function Tag({ item }: { item: TripItem }) {
 
 function Details({ item }: { item: TripItem }) {
   const where = [item.venue && item.venue !== item.name ? item.venue : null, item.address].filter(Boolean).join(' - ')
+  const dayOf = reservationTag(item) === 'Reserved' ? laterLines(item.notes) : []
   return (
     <div className="pb-2 pt-1 text-xs leading-relaxed">
+      {dayOf.map((line, n) => <p key={n} className="text-white/50">{line}</p>)}
       {where && <p className="mt-1.5 text-white/40">{where}</p>}
       {item.confirmationNumber && <p className="mt-1.5 tabular-nums text-green-400">Confirmation {item.confirmationNumber}</p>}
       {item.bookedVia && <p className="text-white/40">Booked via {item.bookedVia}</p>}
