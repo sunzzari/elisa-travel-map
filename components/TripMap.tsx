@@ -168,6 +168,7 @@ function MapContent({
   cards,
   cardSubtitle,
   onIdle,
+  camera,
 }: {
   items: TripItem[]
   selected: TripItem | null
@@ -176,7 +177,9 @@ function MapContent({
   onRecenterReady?: (fn: () => void) => void
   fitKey?: string
   /** Where the map settled after a pan or zoom. Elisa's Map uses it for "Show places here". */
-  onIdle?: (center: { lat: number; lng: number }) => void
+  onIdle?: (center: { lat: number; lng: number; zoom: number }) => void
+  /** A saved position to open on, in place of the first fit. */
+  camera?: { lat: number; lng: number; zoom: number } | null
   /** Overrides how a pin is coloured. Around Town rides on this same map and
       colours by how much Elisa liked the place, not by a trip status. */
   styleFor?: (item: TripItem) => MarkerStyle
@@ -300,7 +303,7 @@ function MapContent({
       setZoom(map.getZoom() ?? null)
       setView(map.getBounds() ?? null)
       const c = map.getCenter()
-      if (c) onIdleRef.current?.({ lat: c.lat(), lng: c.lng() })
+      if (c) onIdleRef.current?.({ lat: c.lat(), lng: c.lng(), zoom: map.getZoom() ?? 10 })
     }
     settle()
     const l = map.addListener('idle', settle)
@@ -396,6 +399,7 @@ function MapContent({
     if (closeTimer.current) clearTimeout(closeTimer.current)
   }, [])
 
+  const frames = useRef(0)
   const fitBounds = useCallback((includeUser: boolean) => {
     if (!map) return
     // Scope the fit, but never to nothing: an empty scope (coordinates still
@@ -426,24 +430,33 @@ function MapContent({
     )
     // Two pins a street apart would otherwise zoom to the pavement and hide
     // everything around them. Cap a fit at street level, same as one pin.
+    const framed = ++frames.current
     google.maps.event.addListenerOnce(map, 'idle', () => {
-      if ((map.getZoom() ?? 0) > 16) map.setZoom(16)
+      if (framed === frames.current && (map.getZoom() ?? 0) > 16) map.setZoom(16)
     })
   }, [map, mapped, userLocation, fitScopeIds])
 
   // Fit map to all pins on initial load
   const fitBoundsRef = useRef(fitBounds)
   fitBoundsRef.current = fitBounds
+  const cameraRef = useRef(camera)
+  cameraRef.current = camera
+  const openOn = useCallback((c: { lat: number; lng: number; zoom: number }) => {
+    if (!map) return
+    frames.current += 1
+    map.moveCamera({ center: { lat: c.lat, lng: c.lng }, zoom: c.zoom })
+  }, [map])
   useEffect(() => {
     if (!map) return
-    fitBoundsRef.current(false)
+    const frame = () => (cameraRef.current ? openOn(cameraRef.current) : fitBoundsRef.current(false))
+    frame()
     // A map that has not been laid out yet has no size, and a fit on it frames
     // the whole world. Nothing fits it again until a filter changes, so a
     // search with no pins was left looking at the globe. Fit once more when
     // the map has actually drawn.
-    const drawn = google.maps.event.addListenerOnce(map, 'idle', () => fitBoundsRef.current(false))
+    const drawn = google.maps.event.addListenerOnce(map, 'idle', frame)
     return () => drawn.remove()
-  }, [map])
+  }, [map, openOn])
 
   // Expose recenter function to parent (fits pins only, no user location bias)
   useEffect(() => {
@@ -489,6 +502,12 @@ function MapContent({
       fitBounds(!!userLocation)
     }
   }, [fitKey, prevFitKey, fitBounds, userLocation])
+
+  // Declared after the fit above: the restored filters change fitKey in the
+  // same pass, and the saved position has to be the last move.
+  useEffect(() => {
+    if (camera) openOn(camera)
+  }, [camera, openOn])
 
   // Initialize clusterer once
   useEffect(() => {
@@ -818,10 +837,11 @@ interface Props {
   popupNotes?: (item: TripItem) => string
   cards?: TripItem[]
   cardSubtitle?: (item: TripItem) => string | undefined
-  onIdle?: (center: { lat: number; lng: number }) => void
+  onIdle?: (center: { lat: number; lng: number; zoom: number }) => void
+  camera?: { lat: number; lng: number; zoom: number } | null
 }
 
-export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, popupNotes, cards, cardSubtitle, onIdle }: Props) {
+export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, popupNotes, cards, cardSubtitle, onIdle, camera }: Props) {
   const mapped = items.filter(i => i.coordinates)
 
   const center = userLocation ?? (mapped.length > 0
@@ -848,7 +868,7 @@ export default function TripMap({ items, apiKey, selected, onSelect, userLocatio
         clickableIcons={false}
         onClick={() => onSelect(null)}
       >
-        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} popupNotes={popupNotes} cards={cards} cardSubtitle={cardSubtitle} onIdle={onIdle} />
+        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} popupNotes={popupNotes} cards={cards} cardSubtitle={cardSubtitle} onIdle={onIdle} camera={camera} />
       </Map>
     </APIProvider>
   )

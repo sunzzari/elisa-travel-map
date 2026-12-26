@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-12-26
+
+- `10:41am` **The app reopens where it was left** - Elisa: "keep the last view i had open every time i open the app so it doesnt reset me to 'vienna' but it keeps what i was looking at". Opening the app at its front address goes to the page open last (a trip or Elisa's Map; the trip list if that was last). A trip page opened from its card, or from /today, comes back on the same tab, day, filters, search and map position. Saved per browser. A link that names a view still opens that view; "Trips" still opens the trip list; Reset view still returns the default. Elisa's Map still opens on LA. Shared map: it now reports its zoom with its centre; Around Town draws the same. The phone app is unchanged.
+
 ## 2026-12-24
 
 - `2:12pm` **Trip tab: a reserved row shows its day-of lines when opened** - Elisa: "Show day-of lines". An opened row tagged Reserved lists the rest of its Notes under line 1: seats, stations, meeting point, arrive-by time, name on the booking, phone. Closed rows, the pin popup and rows tagged No reservation or Possible still show line 1 only. Trip pages only; the phone app is unchanged.

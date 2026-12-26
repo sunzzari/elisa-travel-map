@@ -2,6 +2,8 @@ import { fetchAllTrips } from '@/lib/notion'
 import { findLiveTrip, findNextTrip, tripSlug, daysUntil } from '@/lib/trip'
 import Link from 'next/link'
 import type { Trip } from '@/lib/types'
+import RememberPage from '@/components/RememberPage'
+import { RESUME_SCRIPT } from '@/lib/last-view'
 
 const GRADIENTS = [
   'from-blue-900 via-blue-700 to-cyan-500',
@@ -41,6 +43,8 @@ export default async function Home() {
 
   return (
     <main className="h-screen flex flex-col bg-gray-950">
+      <script dangerouslySetInnerHTML={{ __html: RESUME_SCRIPT }} />
+      <RememberPage />
       <div className="flex-shrink-0 px-8 pt-12 pb-8 animate-fade-up" style={{ paddingTop: 'max(3rem, env(safe-area-inset-top, 0px) + 1rem)' }}>
         <h1 className="font-display text-4xl text-white tracking-tight" style={{ letterSpacing: '-0.5px' }}>Trip Maps</h1>
         <div className="w-10 h-[2.5px] bg-gradient-to-r from-amber-400 to-amber-500 rounded-full mt-3" />

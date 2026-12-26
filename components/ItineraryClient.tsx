@@ -15,6 +15,8 @@ import { ADDABLE_TYPES, type AddableType, type Trip, type TripItem, type ItemTyp
 import type { UserLocation } from '@/lib/geo'
 import { reservationTag, cleanNotes, firstLine, laterLines, clockLabel, type ReservationTag } from '@/lib/row-text'
 import { dayFrame } from '@/lib/frame'
+import RememberPage from './RememberPage'
+import { readSavedView, writeSavedView, type Camera } from '@/lib/last-view'
 
 // Map-first day view.
 //
@@ -304,8 +306,18 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
 
   // Restore a bookmarked view, then keep the URL in step with every toggle.
   const [hydrated, setHydrated] = useState(false)
+  const [camera, setCamera] = useState<Camera | null>(null)
+  const savedView = useRef<{ query: string; camera?: Camera }>({ query: '' })
+  const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
+    // An address that carries a view wins; a bare one reopens the last view.
+    const stored = readSavedView(trip.id)
+    const source = window.location.search.slice(1) || stored?.query || ''
+    if (stored?.camera && stored.query === source) {
+      savedView.current = stored
+      setCamera(stored.camera)
+    }
+    const params = new URLSearchParams(source)
     const v = params.get('view')
     if (v === 'plan' || v === 'trip' || v === 'pack') setView(v)
     if (v === 'calendar') { setView('plan'); setCalendarOn(true) } // an earlier bookmark
@@ -340,7 +352,19 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (query.trim()) params.set('q', query.trim())
     if (colourBy === 'type') params.set('colour', 'type')
     window.history.replaceState(null, '', `${window.location.pathname}?${params}`)
-  }, [hydrated, view, showCalendar, selectedDate, groups, hidden, hiddenTypes, hiddenLegs, query, colourBy])
+    savedView.current = { ...savedView.current, query: params.toString() }
+    writeSavedView(trip.id, savedView.current)
+  }, [hydrated, view, showCalendar, selectedDate, groups, hidden, hiddenTypes, hiddenLegs, query, colourBy, trip.id])
+
+  const onMapIdle = useCallback((c: Camera) => {
+    if (!hydrated) return
+    if (cameraTimer.current) clearTimeout(cameraTimer.current)
+    cameraTimer.current = setTimeout(() => {
+      savedView.current = { ...savedView.current, camera: c }
+      writeSavedView(trip.id, savedView.current)
+    }, 300)
+  }, [hydrated, trip.id])
+  useEffect(() => () => { if (cameraTimer.current) clearTimeout(cameraTimer.current) }, [])
 
   const numbers = useMemo(() => (planDayNow ? stopNumbers(planDayNow) : new Map<string, number>()), [planDayNow])
   // On a planned day the map frames her plans; a candidate across the region
@@ -682,6 +706,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
 
   return (
     <main className="flex h-screen flex-col bg-gray-950 text-white">
+      <RememberPage />
       <header className="flex flex-shrink-0 items-center gap-3 border-b border-white/10 bg-gray-900 px-4 py-2.5">
         <Link href="/" className="text-sm text-white/40 transition-colors hover:text-amber-400">← Trips</Link>
         <div className="min-w-0 flex-1">
@@ -1006,6 +1031,8 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
             userLocation={null}
             onRecenterReady={onRecenterReady}
             fitKey={fitKey}
+            camera={camera}
+            onIdle={onMapIdle}
             styleFor={pinStyle}
             standsAlone={standsAlone}
             popupNotes={popupLine}

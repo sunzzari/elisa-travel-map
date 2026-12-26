@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState, useRef, useCallback, useEffect } from 'react'
+import RememberPage from './RememberPage'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import TripMap from './TripMap'
@@ -437,6 +438,7 @@ export default function AroundTownClient({
 
   return (
     <main className="flex h-screen flex-col bg-gray-950">
+      <RememberPage />
       <div
         className="flex-shrink-0 px-4 pb-3 pt-4"
         style={{ paddingTop: 'max(1rem, env(safe-area-inset-top, 0px) + 0.5rem)' }}
