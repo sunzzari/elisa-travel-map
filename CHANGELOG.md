@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2027-01-01
+
+- **/today works out the date on every visit** - The digest link held the date from when the site was built, so on Dec 28 it could open Dec 27. Her words: "i want the link to the map for the day". It now picks today in the trip's zone each time it is opened.
+
 ## 2026-12-30
 
 - `10:05am` **Copy on a map entry copies the place** - Elisa: "the "copy" function is broken on both for the map entries". It copied Notion's Provider / Venue field plus the city, so a train copied as "ÖBB, Salzburg". It now copies the name and street address (the city when there is no address), the same text Open in Maps searches for. When a browser refuses the clipboard, the button now uses the older copy method instead of doing nothing. The one map, so trips and Around Town both change. The Sunzzari app has the same fix in `TripItem.copyText`.

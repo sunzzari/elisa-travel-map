@@ -5,8 +5,9 @@ import { redirect } from 'next/navigation'
 
 // Bookmarkable shortcut: elisa-travel-map.vercel.app/today always lands on the
 // day view of whatever trip is running, so the URL never has to change mid-trip.
-// Short revalidate because the answer changes at a date boundary, not on an edit.
-export const revalidate = 300
+// Worked out on every visit: the answer carries today's date, so a stored
+// copy would open yesterday on the first tap of the morning (audit 2026-12-27).
+export const dynamic = 'force-dynamic'
 
 export default async function TodayRedirect() {
   const trips = await fetchAllTrips()
