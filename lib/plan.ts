@@ -39,7 +39,7 @@ export function isConsidering(item: TripItem): boolean {
 // overlapping so thats very confusing phrasing. use what i use on my notion".
 export type Group = 'booked' | 'planned' | 'considering'
 export const GROUPS: { id: Group; label: string; statuses: string[] }[] = [
-  { id: 'booked', label: 'Confirmed', statuses: ['Confirmed'] },
+  { id: 'booked', label: 'Reserved', statuses: ['Confirmed'] },
   { id: 'planned', label: 'Assigned', statuses: ['Assigned', 'Reservation Pending'] },
   { id: 'considering', label: 'Shortlisted', statuses: ['Shortlisted', 'Researching'] },
 ]

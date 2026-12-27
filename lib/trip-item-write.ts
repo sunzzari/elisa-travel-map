@@ -34,6 +34,9 @@ export interface StatusChange {
   time?: string
   confirmationNumber?: string
   bookedVia?: string
+  /** A one-tap move names the statuses the row must still hold, so a row
+   *  Reserved in Notion since the page loaded is never moved. */
+  from?: string[]
 }
 
 const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
@@ -61,6 +64,12 @@ export function parseStatusChange(body: any): StatusChange {
   change.time = optionalText(body, 'time')
   change.confirmationNumber = optionalText(body, 'confirmationNumber')
   change.bookedVia = optionalText(body, 'bookedVia')
+  if (body?.from !== undefined) {
+    if (!Array.isArray(body.from) || !body.from.length || !body.from.every((s: unknown) => EDITABLE_STATUSES.includes(s as EditableStatus))) {
+      throw new StatusInputError('from must list statuses')
+    }
+    change.from = body.from
+  }
   return change
 }
 
@@ -96,6 +105,10 @@ export async function applyStatusChange(
 ): Promise<TripItem> {
   const { page } = target
   const isHotel = page.properties?.['Type']?.select?.name === 'Hotel'
+  const current = page.properties?.['Status']?.select?.name ?? null
+  if (change.from && !change.from.includes(current)) {
+    throw new StatusInputError(`Now ${current ?? 'blank'} in Notion. Reload to see it.`)
+  }
 
   if (change.date && trip?.departureDate) {
     const last = trip.returnDate ?? trip.departureDate

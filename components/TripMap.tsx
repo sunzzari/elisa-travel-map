@@ -14,6 +14,7 @@ import type { AlgorithmInput, AlgorithmOutput } from '@googlemaps/markerclustere
 import { mapsUrl, haversineKm, formatDistance } from '@/lib/geo'
 import type { TripItem } from '@/lib/types'
 import { branchId } from '@/lib/saved-pins'
+import { listName } from '@/lib/row-text'
 import type { UserLocation } from '@/lib/geo'
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -695,7 +696,7 @@ function MapContent({
           >
             <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#111', lineHeight: 1.25 }}>{card.name}</span>
             <span style={{ display: 'block', fontSize: 11, color: '#6b7280', marginTop: 2 }}>
-              {cardSubtitle?.(card) ?? [card.type, card.status, card.assignedToDate ?? card.date].filter(Boolean).join(' · ')}
+              {cardSubtitle?.(card) ?? [card.type, listName(card.status) ?? card.status, card.assignedToDate ?? card.date].filter(Boolean).join(' · ')}
             </span>
           </button>
         </InfoWindow>
@@ -744,7 +745,7 @@ function MapContent({
                   fontSize: 11, fontWeight: 600, padding: '2px 8px',
                   borderRadius: 12, background: STATUS_COLORS[selected.status] ?? '#9ca3af', color: '#fff',
                 }}>
-                  {selected.status}
+                  {listName(selected.status) ?? selected.status}
                 </span>
               ))}
               {selected.priority && (

@@ -1,16 +1,35 @@
 import type { TripItem } from './types'
 import type { ParsedTime } from './time'
 
-export type ReservationTag = 'Reserved' | 'No reservation' | 'Possible'
-
 /**
- * Reserved needs a booking to exist, not only a Confirmed status: a Christmas
- * market she confirmed for a day has nothing booked.
+ * The three lists of her travel rule, 2026-12-27: "keep track of things that
+ * are reserved, keep track of things that would most likely make sense on a
+ * given day but are not reserved (assigned) and keep track of all things not
+ * assigned but i want to keep as options throughout the trip (shortlisted)".
  */
+export type ListName = 'Reserved' | 'Assigned' | 'Shortlisted'
+
+export function listName(status: string | null | undefined): ListName | null {
+  if (status === 'Confirmed') return 'Reserved'
+  if (status === 'Assigned' || status === 'Reservation Pending') return 'Assigned'
+  if (status === 'Shortlisted' || status === 'Researching') return 'Shortlisted'
+  return null
+}
+
+export interface ReservationTag {
+  list: ListName
+  /** What the list name alone hides: a booking asked for, or none on file. */
+  note: string | null
+}
+
 export function reservationTag(item: TripItem): ReservationTag {
-  if (item.status === 'Shortlisted' || item.status === 'Researching') return 'Possible'
-  const booking = item.reservationRequired || !!item.confirmationNumber || !!item.bookedVia
-  return item.status === 'Confirmed' && booking ? 'Reserved' : 'No reservation'
+  const list = listName(item.status) ?? 'Shortlisted'
+  if (item.status === 'Reservation Pending') return { list, note: 'requested' }
+  if (list === 'Reserved') {
+    const booking = item.reservationRequired || !!item.confirmationNumber || !!item.bookedVia
+    if (!booking) return { list, note: 'no reservation on file' }
+  }
+  return { list, note: null }
 }
 
 /**

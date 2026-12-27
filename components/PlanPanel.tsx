@@ -5,6 +5,9 @@ import { formatLongDate } from '@/lib/day'
 import type { TripPlan, PlanDay, Gap, Group } from '@/lib/plan'
 import type { Loaded, TripItem, TripTask } from '@/lib/types'
 import type { EditableStatus } from '@/lib/trip-item-write'
+import { listName } from '@/lib/row-text'
+import { walkAnchors, walkOrder, walkLabel } from '@/lib/walk'
+import ListMove from './ListMove'
 
 // The Plan tab's side panel. Same map, same filters as the Trip tab; this only
 // swaps what sits beside the map while the trip is still being planned.
@@ -45,10 +48,11 @@ function Heading({ id, title, count, hidden, onToggle }: {
   )
 }
 
-function ItemRow({ item, number, selected, onSelect, sub }: {
+function ItemRow({ item, number, selected, onSelect, sub, move }: {
   item: TripItem; number?: number; selected: boolean; onSelect: (i: TripItem) => void; sub?: string
+  move?: React.ReactNode
 }) {
-  return (
+  const row = (
     <button
       onClick={() => onSelect(item)}
       className={`flex w-full gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors ${selected ? 'bg-amber-400/10' : 'hover:bg-white/5'}`}
@@ -62,6 +66,7 @@ function ItemRow({ item, number, selected, onSelect, sub }: {
       </span>
     </button>
   )
+  return move ? <div>{row}<div className="pl-[1.375rem]">{move}</div></div> : row
 }
 
 function GapRow({ gap, withDate }: { gap: Gap; withDate: boolean }) {
@@ -92,6 +97,9 @@ interface Props {
   onPickGroup: (group: Group) => void
   /** Turns off every filter (types, legs, search, groups). */
   onClearFilters: () => void
+  passcode: string
+  /** A one-tap move between Shortlisted and Assigned was saved. */
+  onMoved: (item: TripItem) => void
 }
 
 // When filters hide a day's plans, say so: "Nothing planned" next to a hidden
@@ -129,7 +137,7 @@ function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hi
         {!hidden.has('summary') && (
           <div className="mt-1 grid grid-cols-3 gap-1.5">
             {([
-              ['booked', 'Confirmed', plan.counts.booked, STATUS_DOT.Confirmed],
+              ['booked', 'Reserved', plan.counts.booked, STATUS_DOT.Confirmed],
               ['planned', 'Assigned', plan.counts.planned, STATUS_DOT.Assigned],
               ['considering', 'Shortlisted', plan.counts.considering, STATUS_DOT.Shortlisted],
             ] as [Group, string, number, string][]).map(([id, label, n, color]) => {
@@ -213,7 +221,7 @@ function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hi
                     : stops.length > 0
                     ? <p className="mt-0.5 truncate text-xs text-white/70">{stops.map(s => s.item.name).join(' · ')}</p>
                     : <p className="mt-0.5 text-xs text-white/30">Nothing planned</p>}
-                  {d.considering.length > 0 && <p className="text-[11px] text-white/30">{d.considering.length} considering</p>}
+                  {d.considering.length > 0 && <p className="text-[11px] text-white/30">{d.considering.length} shortlisted</p>}
                 </button>
               )
             })}
@@ -224,14 +232,16 @@ function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hi
   )
 }
 
-function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showConsidering, matches, onClearFilters }: Props & { day: PlanDay }) {
+function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showConsidering, matches, onClearFilters, passcode, onMoved }: Props & { day: PlanDay }) {
   const index = plan.days.findIndex(d => d.date === day.date)
   const prev = plan.days[index - 1]
   const next = plan.days[index + 1]
   const committed = day.committed.filter(c => matches(c.item))
   const considering = day.considering.filter(matches)
   const [showAll, setShowAll] = useState(false)
-  const shownConsidering = showAll ? considering : considering.slice(0, 8)
+  // Nearest first from the day's Reserved stops, else that night's hotel.
+  const nearest = walkOrder(considering, walkAnchors(day.committed.map(c => c.item), day.hotel))
+  const shownConsidering = showAll ? nearest : nearest.slice(0, 8)
 
   return (
     <div className="space-y-4 px-4 py-4">
@@ -259,15 +269,16 @@ function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showCon
         <button onClick={() => onSelect(day.hotel!)} className="block w-full rounded-lg border border-blue-400/30 bg-blue-400/10 px-3 py-2 text-left">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">Sleeping tonight</p>
           <p className="text-sm font-semibold text-white">{day.hotel.name}</p>
-          <p className="text-[11px] text-white/45">{day.hotel.status}{day.hotel.confirmationNumber ? ` - ${day.hotel.confirmationNumber}` : ''}</p>
+          <p className="text-[11px] text-white/45">{listName(day.hotel.status) ?? day.hotel.status}{day.hotel.confirmationNumber ? ` - ${day.hotel.confirmationNumber}` : ''}</p>
         </button>
       )}
 
       <section>
-        <p className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">Confirmed and Assigned</p>
+        <p className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">Reserved and Assigned</p>
         {committed.filter(c => c.item.type !== 'Hotel').map(({ item, time }) => (
           <ItemRow key={item.id} item={item} number={numbers.get(item.id)} selected={selected?.id === item.id} onSelect={onSelect}
-            sub={[time.label, item.type, item.status].filter(Boolean).join(' - ')} />
+            sub={[time.label, item.type, listName(item.status), item.status === 'Reservation Pending' ? 'requested' : null].filter(Boolean).join(' - ')}
+            move={<ListMove item={item} day={day.date} passcode={passcode} onSaved={onMoved} />} />
         ))}
         {committed.filter(c => c.item.type !== 'Hotel').length === 0 && (() => {
           const all = day.committed.filter(c => c.item.type !== 'Hotel').length
@@ -279,11 +290,13 @@ function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showCon
 
       <section>
         <p className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">
-          Shortlisted{day.leg ? ` in ${day.leg}` : ''} <span className="text-white/30">{considering.length}</span>
+          Shortlisted{day.leg ? ` in ${day.leg}` : ''} <span className="text-white/30">{considering.length}, nearest first</span>
           {!showConsidering && <span className="ml-1 normal-case tracking-normal text-white/30">(switched off)</span>}
         </p>
-        {shownConsidering.map(item => (
-          <ItemRow key={item.id} item={item} selected={selected?.id === item.id} onSelect={onSelect} sub={[item.type, item.status].filter(Boolean).join(' - ')} />
+        {shownConsidering.map(w => (
+          <ItemRow key={w.item.id} item={w.item} selected={selected?.id === w.item.id} onSelect={onSelect}
+            sub={[w.item.type, walkLabel(w)].filter(Boolean).join(' - ')}
+            move={<ListMove item={w.item} day={day.date} passcode={passcode} onSaved={onMoved} />} />
         ))}
         {considering.length > 8 && (
           <button onClick={() => setShowAll(v => !v)} className="px-1.5 text-xs text-amber-400 underline">
@@ -301,7 +314,7 @@ function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showCon
 const CHOICES: { status: EditableStatus; label: string }[] = [
   { status: 'Shortlisted', label: 'Shortlisted' },
   { status: 'Assigned', label: 'Assigned' },
-  { status: 'Confirmed', label: 'Confirmed' },
+  { status: 'Confirmed', label: 'Reserved' },
   { status: 'Cancelled', label: 'Drop' },
 ]
 const DATED = new Set(['Assigned', 'Reservation Pending', 'Confirmed'])
@@ -359,7 +372,7 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
       {!compact && <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-white">{item.name}</p>
-          <p className="text-[11px] text-white/40">{[item.type, item.legCity, item.status].filter(Boolean).join(' - ')}</p>
+          <p className="text-[11px] text-white/40">{[item.type, item.legCity, listName(item.status)].filter(Boolean).join(' - ')}</p>
         </div>
         <a href={item.url} target="_blank" rel="noreferrer" className="flex-shrink-0 text-[11px] text-amber-400 hover:underline">Notion</a>
         <button onClick={onClose} className="flex-shrink-0 text-xs text-white/40 hover:text-white" aria-label="Close">✕</button>
@@ -492,7 +505,7 @@ export function StatusControl({ item, dates, defaultDate, passcode, onSaved }: {
       >
         <option value="idea">Shortlisted</option>
         <option value="planned">Assigned</option>
-        <option value="booked">Confirmed</option>
+        <option value="booked">Reserved</option>
       </select>
       {(dirty || dated) && (
         <div style={{ width: '100%', display: 'grid', gap: 6, marginTop: 4 }}>
