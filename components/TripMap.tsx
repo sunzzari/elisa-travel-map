@@ -74,7 +74,9 @@ export function markerStyle(item: TripItem): MarkerStyle {
     case 'Confirmed': return { ...base, ring: '3px solid' }
     case 'Assigned':
     case 'Reservation Pending': return { ...base, ring: '3px dashed' }
-    default: return { ...base, bg: UNASSIGNED_GREY, border: '#9ca3af', ring: '1.5px solid', opacity: 0.85, size: 26 }
+    // Shortlisted: always on the map, lighter and more transparent (her words,
+    // 2026-12-28: "the web app shoul dhave shortlisted in lighter more transplarent").
+    default: return { ...base, bg: UNASSIGNED_GREY, border: '#d1d5db', ring: '1.5px solid', opacity: 0.5, size: 26 }
   }
 }
 

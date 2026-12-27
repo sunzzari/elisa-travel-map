@@ -77,6 +77,11 @@ interface Props {
   apiKey: string
 }
 
+// Pin colours for "Colour: Level", the view Muse's daily link opens (2026-12-28,
+// her words: "confirmed in a different color than the rest").
+const LEVEL_COLOUR = { sure: '#16a34a', rest: '#64748b', idea: '#94a3b8' }
+const TRAVEL_TYPES = new Set(['Flight', 'Train', 'Ferry', 'Car Rental'])
+
 const assignedOrBooked = (item: TripItem) => { const g = groupOf(item); return g === 'booked' || g === 'confirmed' || g === 'planned' }
 
 // One colour per day on the whole-trip map. Elisa, 2026-12-23: "A trip
@@ -296,7 +301,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   const [searchOpen, setSearchOpen] = useState(false)
   const [phoneSearch, setPhoneSearch] = useState(false)
 
-  const [colourBy, setColourBy] = useState<'day' | 'type'>('day')
+  const [colourBy, setColourBy] = useState<'day' | 'type' | 'level'>('day')
   const [resets, setResets] = useState(0)
   const [preview, setPreview] = useState<LookedUp | null>(null)
   const [lookup, setLookup] = useState<{ for: string; busy: boolean; matches: LookedUp[]; note: string | null } | null>(null)
@@ -309,13 +314,20 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   // Restore a bookmarked view, then keep the URL in step with every toggle.
   const [hydrated, setHydrated] = useState(false)
   const [camera, setCamera] = useState<Camera | null>(null)
+  // The day the /today link opened on: framed on that day's own stops and
+  // hotel only, not the city's shortlist.
+  const [dayOnly, setDayOnly] = useState<string | null>(null)
   const savedView = useRef<{ query: string; camera?: Camera }>({ query: '' })
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
     // An address that carries a view wins; a bare one reopens the last view.
     const stored = readSavedView(trip.id)
     const source = window.location.search.slice(1) || stored?.query || ''
-    if (stored?.camera && stored.query === source) {
+    const linkParams = new URLSearchParams(window.location.search)
+    // The /today link frames its day itself; a saved camera never overrides it.
+    const fitDay = linkParams.get('fit') === 'day' ? linkParams.get('day') : null
+    if (fitDay) setDayOnly(fitDay)
+    if (stored?.camera && stored.query === source && !fitDay) {
       savedView.current = stored
       setCamera(stored.camera)
     }
@@ -340,7 +352,8 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (lg) setHiddenLegs(new Set(lg))
     const sq = params.get('q')
     if (sq) setQuery(sq)
-    if (params.get('colour') === 'type') setColourBy('type')
+    const c = params.get('colour')
+    if (c === 'type' || c === 'level') setColourBy(c)
     setHydrated(true)
   }, [])
 
@@ -356,7 +369,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (hiddenTypes.size) params.set('hideTypes', join(hiddenTypes))
     if (hiddenLegs.size) params.set('hideLegs', join(hiddenLegs))
     if (query.trim()) params.set('q', query.trim())
-    if (colourBy === 'type') params.set('colour', 'type')
+    if (colourBy !== 'day') params.set('colour', colourBy)
     window.history.replaceState(null, '', `${window.location.pathname}?${params}`)
     savedView.current = { ...savedView.current, query: params.toString() }
     writeSavedView(trip.id, savedView.current)
@@ -407,8 +420,17 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     const day = plans.find(p => p.dateString === effectiveSelected)
     if (!day) return undefined
     const onMap = (i: TripItem) => !!i.coordinates && matches(i)
-    return dayFrame([...day.timeline, ...day.anytime].map(x => x.item).filter(onMap), day.options.filter(onMap))
-  }, [view, effectiveSelected, plans, matches])
+    const stops = [...day.timeline, ...day.anytime].map(x => x.item)
+    if (dayOnly === effectiveSelected) {
+      const own = [...stops, ...(day.hotel ? [day.hotel] : [])].filter(onMap)
+      // A train or flight pin sits where it leaves from (Salzburg on the day
+      // she rides to Vienna): drawn, but it would widen the day to the
+      // country, so the frame holds the day's places when there are any.
+      const places = own.filter(i => !TRAVEL_TYPES.has(i.type ?? ''))
+      if (own.length) return dayFrame(places.length ? places : own, [])
+    }
+    return dayFrame(stops.filter(onMap), day.options.filter(onMap))
+  }, [view, effectiveSelected, plans, matches, dayOnly])
 
   // Day colours belong to the whole-trip view: with one day picked every pin
   // would be the same colour, so a picked day goes back to type colours.
@@ -424,6 +446,8 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   )
   const canColourByDay = colourDates.length > 1 && hasDayPins && !effectiveSelected && !selectedDate && !q
   const colourByDay = colourBy === 'day' && canColourByDay
+  // Shown as pressed: Day falls back to Type where day colours cannot apply.
+  const colourShown = colourBy === 'day' && !canColourByDay ? 'type' : colourBy
 
   // Plan tab pins: the day's stops numbered 1, 2, 3 in order; candidates small
   // and faded so they never read as plans.
@@ -437,9 +461,15 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   const pinStyle = useCallback((item: TripItem): MarkerStyle => {
     if (item.id === PREVIEW_ID) return { bg: '#ffffff', border: '#f59e0b', glyph: '?', ring: '3px dashed', size: 34 }
     const base = view !== 'trip' ? planStyle(item) : markerStyle(item)
+    if (colourBy === 'level') {
+      const g = groupOf(item)
+      if (g === 'booked' || g === 'confirmed') return { ...base, bg: LEVEL_COLOUR.sure, border: '#ffffff', opacity: 1 }
+      if (g === 'planned') return { ...base, bg: LEVEL_COLOUR.rest, border: '#ffffff', opacity: 1 }
+      return { ...base, bg: LEVEL_COLOUR.idea, border: '#e2e8f0', opacity: 0.5 }
+    }
     const colour = colourByDay && assignedOrBooked(item) ? dayColour(item.assignedToDate ?? item.date) : undefined
     return colour ? { ...base, bg: colour } : base
-  }, [view, planStyle, colourByDay, dayColour])
+  }, [view, planStyle, colourBy, colourByDay, dayColour])
 
   const previewItem = useMemo<TripItem | null>(() => preview && {
     id: PREVIEW_ID, url: '', name: preview.name || 'Looked-up place', type: null, priority: null, status: null,
@@ -903,10 +933,9 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
         {GROUPS.map(({ id, label }) => {
           const on = groups.has(id)
           const count = pool.filter(i => groupOf(i) === id && matchesExceptGroup(i)).length
-          // Status chips are white, not coloured: colour on the map means type.
-          // The swatch is the pin's ring for that status (TripMap markerStyle).
-          // Off is unmistakable: struck through and dimmed, with "hidden".
-          const ring = id === 'booked' || id === 'confirmed' ? '2px solid #fff' : id === 'planned' ? '2px dashed #fff' : '1.5px solid rgba(255,255,255,0.5)'
+          // A check box per level (her words, 2026-12-27: "it should be easily
+          // toggleable with check marks"). Off is unmistakable: empty box,
+          // struck through and dimmed, with "hidden". Every level starts on.
           return (
             <button
               key={id}
@@ -916,7 +945,10 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
                 on ? 'border-white bg-white text-gray-950' : 'border-dashed border-white/25 text-white/40'
               }`}
             >
-              <span className="h-3 w-3 rounded-full bg-gray-500" style={{ border: on ? ring.replace('#fff', '#111') : ring, opacity: id === 'considering' ? 0.6 : 1 }} />
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" data-check={on ? 'on' : 'off'}>
+                <rect x="1" y="1" width="12" height="12" rx="3" fill={on ? '#111827' : 'none'} stroke={on ? '#111827' : 'currentColor'} strokeWidth="1.5" />
+                {on && <path d="M4 7.2l2 2L10 5" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+              </svg>
               <span className={on ? '' : 'line-through'}>{label}</span> <span className="opacity-60">{on ? `${count} shown` : 'hidden'}</span>
             </button>
           )
@@ -1081,21 +1113,28 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
               />
             ) : undefined}
           />
-          {canColourByDay && (
-            <div className="absolute left-4 top-4 z-10 flex items-center gap-0.5 rounded-lg border border-white/10 bg-gray-900/80 p-1 text-xs backdrop-blur-md">
+          <div className="absolute left-4 top-4 z-10 flex flex-col items-start gap-1" data-colour={colourShown}>
+            <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-gray-900/80 p-1 text-xs backdrop-blur-md">
               <span className="px-1.5 text-white/50">Colour</span>
-              {(['day', 'type'] as const).map(by => (
+              {((canColourByDay ? ['day', 'type', 'level'] : ['type', 'level']) as ('day' | 'type' | 'level')[]).map(by => (
                 <button
                   key={by}
                   onClick={() => setColourBy(by)}
-                  aria-pressed={colourBy === by}
-                  className={`rounded-md px-2 py-1 font-semibold transition-colors ${colourBy === by ? 'bg-white text-gray-950' : 'text-white/60 hover:text-white'}`}
+                  aria-pressed={colourShown === by}
+                  className={`rounded-md px-2 py-1 font-semibold transition-colors ${colourShown === by ? 'bg-white text-gray-950' : 'text-white/60 hover:text-white'}`}
                 >
-                  {by === 'day' ? 'Day' : 'Type'}
+                  {by === 'day' ? 'Day' : by === 'type' ? 'Type' : 'Level'}
                 </button>
               ))}
             </div>
-          )}
+            {colourBy === 'level' && (
+              <div className="flex flex-col gap-0.5 rounded-lg border border-white/10 bg-gray-900/80 px-2 py-1.5 text-[11px] text-white/80 backdrop-blur-md" data-key="level">
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-white" style={{ background: LEVEL_COLOUR.sure }} />Reserved or Confirmed</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-white" style={{ background: LEVEL_COLOUR.rest }} />Assigned</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-white/60" style={{ background: LEVEL_COLOUR.idea, opacity: 0.5 }} />Shortlisted, lighter</span>
+              </div>
+            )}
+          </div>
           <button
             onClick={() => { setPhoneSearch(on => !on); setSearchOpen(true) }}
             aria-label="Search"
