@@ -2,15 +2,17 @@ import type { TripItem } from './types'
 import type { ParsedTime } from './time'
 
 /**
- * The three lists of her travel rule, 2026-12-27: "keep track of things that
- * are reserved, keep track of things that would most likely make sense on a
- * given day but are not reserved (assigned) and keep track of all things not
- * assigned but i want to keep as options throughout the trip (shortlisted)".
+ * The four levels of her travel rule, 2026-12-27: "reserved (reservation made
+ * and confirmed) confirmed (have to go that day, slotted in for that day)
+ * (assigned, could work for that day) and shortlisted which is just not
+ * assigned at all to a day". Reserved and Confirmed share the Notion status
+ * Confirmed; the Reservation Made tick tells them apart.
  */
-export type ListName = 'Reserved' | 'Assigned' | 'Shortlisted'
+export type ListName = 'Reserved' | 'Confirmed' | 'Assigned' | 'Shortlisted'
 
-export function listName(status: string | null | undefined): ListName | null {
-  if (status === 'Confirmed') return 'Reserved'
+export function listName(item: { status: string | null; reservationMade?: boolean } | null | undefined): ListName | null {
+  const status = item?.status
+  if (status === 'Confirmed') return item!.reservationMade ? 'Reserved' : 'Confirmed'
   if (status === 'Assigned' || status === 'Reservation Pending') return 'Assigned'
   if (status === 'Shortlisted' || status === 'Researching') return 'Shortlisted'
   return null
@@ -18,18 +20,13 @@ export function listName(status: string | null | undefined): ListName | null {
 
 export interface ReservationTag {
   list: ListName
-  /** What the list name alone hides: a booking asked for, or none on file. */
+  /** What the level alone hides: a booking asked for and not made. */
   note: string | null
 }
 
 export function reservationTag(item: TripItem): ReservationTag {
-  const list = listName(item.status) ?? 'Shortlisted'
-  if (item.status === 'Reservation Pending') return { list, note: 'requested' }
-  if (list === 'Reserved') {
-    const booking = item.reservationRequired || !!item.confirmationNumber || !!item.bookedVia
-    if (!booking) return { list, note: 'no reservation on file' }
-  }
-  return { list, note: null }
+  const list = listName(item) ?? 'Shortlisted'
+  return { list, note: item.status === 'Reservation Pending' ? 'requested' : null }
 }
 
 /**

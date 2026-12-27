@@ -37,6 +37,9 @@ export interface StatusChange {
   /** A one-tap move names the statuses the row must still hold, so a row
    *  Reserved in Notion since the page loaded is never moved. */
   from?: string[]
+  /** Confirmed only. False is her Confirmed level (going, nothing booked);
+   *  left out it stays true, the Reserved level, as before. */
+  reservationMade?: boolean
 }
 
 const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
@@ -64,6 +67,10 @@ export function parseStatusChange(body: any): StatusChange {
   change.time = optionalText(body, 'time')
   change.confirmationNumber = optionalText(body, 'confirmationNumber')
   change.bookedVia = optionalText(body, 'bookedVia')
+  if (status === 'Confirmed' && body?.reservationMade !== undefined) {
+    if (typeof body.reservationMade !== 'boolean') throw new StatusInputError('reservationMade must be true or false')
+    change.reservationMade = body.reservationMade
+  }
   if (body?.from !== undefined) {
     if (!Array.isArray(body.from) || !body.from.length || !body.from.every((s: unknown) => EDITABLE_STATUSES.includes(s as EditableStatus))) {
       throw new StatusInputError('from must list statuses')
@@ -132,7 +139,7 @@ export async function applyStatusChange(
     properties['Date'] = { date: null }
     properties['Time'] = { rich_text: [] }
   }
-  if (change.status === 'Confirmed') properties['Reservation Made'] = { checkbox: true }
+  if (change.status === 'Confirmed') properties['Reservation Made'] = { checkbox: change.reservationMade ?? true }
   else if (change.status !== 'Cancelled') properties['Reservation Made'] = { checkbox: false }
   if (change.time !== undefined && DATED.has(change.status)) properties['Time'] = { rich_text: richText(change.time) }
   if (change.confirmationNumber !== undefined) properties['Confirmation #'] = { rich_text: richText(change.confirmationNumber) }
@@ -149,7 +156,8 @@ export async function applyStatusChange(
     : UNDATED.has(change.status)
       ? item.assignedToDate === null && item.date === null
       : true
-  if (item.status !== change.status || !datesOk) {
+  const madeOk = change.status !== 'Confirmed' || item.reservationMade === (change.reservationMade ?? true)
+  if (item.status !== change.status || !datesOk || !madeOk) {
     throw new Error(`Read-back mismatch: status ${item.status}, date ${item.assignedToDate}`)
   }
   return item

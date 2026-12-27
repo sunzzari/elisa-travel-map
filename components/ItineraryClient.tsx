@@ -77,7 +77,7 @@ interface Props {
   apiKey: string
 }
 
-const assignedOrBooked = (item: TripItem) => { const g = groupOf(item); return g === 'booked' || g === 'planned' }
+const assignedOrBooked = (item: TripItem) => { const g = groupOf(item); return g === 'booked' || g === 'confirmed' || g === 'planned' }
 
 // One colour per day on the whole-trip map. Elisa, 2026-12-23: "A trip
 // overview, with places colored and grouped by day."
@@ -326,8 +326,12 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (params.get('cal') === '1') setCalendarOn(true)
     const day = params.get('day')
     if (day) setSelectedDate(day)
-    const g = readList(params, 'show', ALL_GROUPS)
-    if (g) setGroups(new Set(g))
+    // `levels` since the four levels; an older `show` meant Reserved and
+    // Confirmed together by "booked".
+    const lv = readList(params, 'levels', ALL_GROUPS)
+    const old = lv ? null : readList(params, 'show', ALL_GROUPS)
+    if (lv) setGroups(new Set(lv))
+    else if (old) setGroups(new Set(old.includes('booked') ? [...old, 'confirmed' as Group] : old))
     const h = readList(params, 'hide', SECTIONS)
     if (h) setHidden(new Set(h))
     const t = readList<ItemType>(params, 'hideTypes')
@@ -347,7 +351,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     params.set('view', view)
     if (showCalendar) params.set('cal', '1')
     if (selectedDate) params.set('day', selectedDate)
-    if (groups.size !== ALL_GROUPS.length) params.set('show', join(groups))
+    if (groups.size !== ALL_GROUPS.length) params.set('levels', join(groups))
     if (hidden.size) params.set('hide', join(hidden))
     if (hiddenTypes.size) params.set('hideTypes', join(hiddenTypes))
     if (hiddenLegs.size) params.set('hideLegs', join(hiddenLegs))
@@ -675,7 +679,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] text-white">{item.name}</span>
               <span className="block truncate text-[11px] text-white/45">
-                {[listName(item.status), item.type, day ? formatLongDate(day, { weekday: 'short', month: 'short', day: 'numeric' }) : 'No day yet', item.legCity, nameMatch(item) ? null : 'in notes', item.coordinates ? null : 'not on the map'].filter(Boolean).join(' - ')}
+                {[listName(item), item.type, day ? formatLongDate(day, { weekday: 'short', month: 'short', day: 'numeric' }) : 'No day yet', item.legCity, nameMatch(item) ? null : 'in notes', item.coordinates ? null : 'not on the map'].filter(Boolean).join(' - ')}
               </span>
             </span>
           </button>
@@ -902,7 +906,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           // Status chips are white, not coloured: colour on the map means type.
           // The swatch is the pin's ring for that status (TripMap markerStyle).
           // Off is unmistakable: struck through and dimmed, with "hidden".
-          const ring = id === 'booked' ? '2px solid #fff' : id === 'planned' ? '2px dashed #fff' : '1.5px solid rgba(255,255,255,0.5)'
+          const ring = id === 'booked' || id === 'confirmed' ? '2px solid #fff' : id === 'planned' ? '2px dashed #fff' : '1.5px solid rgba(255,255,255,0.5)'
           return (
             <button
               key={id}
@@ -1202,7 +1206,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
                 : item.type === 'Train' ? 'needs both stations from the booking in Notes'
                 : item.address ? 'address could not be placed'
                 : 'no address'
-              return [listName(item.status), item.type, item.legCity, why].filter(Boolean).join(' - ')
+              return [listName(item), item.type, item.legCity, why].filter(Boolean).join(' - ')
             }}
           />
         </div>
@@ -1281,6 +1285,7 @@ function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
 
 const TAG_STYLE: Record<ListName, string> = {
   Reserved: 'border-green-400/40 bg-green-400/10 text-green-300',
+  Confirmed: 'border-teal-300/40 text-teal-200',
   Assigned: 'border-white/20 text-white/60',
   Shortlisted: 'border-dashed border-white/25 text-white/45',
 }

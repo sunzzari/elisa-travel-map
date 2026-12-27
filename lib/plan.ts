@@ -1,5 +1,6 @@
 import type { DayBundle, Trip, TripItem, TripLeg } from './types'
 import { groupDays, planDay, SCHEDULED_STATUSES, type PlannedItem } from './day'
+import { listName, type ListName } from './row-text'
 
 // The Plan tab: the trip as it is being planned, before anyone is on it.
 //
@@ -37,16 +38,21 @@ export function isConsidering(item: TripItem): boolean {
 // counts as Planned (on a day, not booked yet). The id stays 'considering'.
 // Labels are her Notion statuses, Elisa 2026-10-19: "booked and planned are
 // overlapping so thats very confusing phrasing. use what i use on my notion".
-export type Group = 'booked' | 'planned' | 'considering'
-export const GROUPS: { id: Group; label: string; statuses: string[] }[] = [
-  { id: 'booked', label: 'Reserved', statuses: ['Confirmed'] },
-  { id: 'planned', label: 'Assigned', statuses: ['Assigned', 'Reservation Pending'] },
-  { id: 'considering', label: 'Shortlisted', statuses: ['Shortlisted', 'Researching'] },
+// Four levels since 2026-12-27 (lib/row-text.ts listName): Reserved and
+// Confirmed share the status Confirmed and differ by Reservation Made.
+export type Group = 'booked' | 'confirmed' | 'planned' | 'considering'
+const LEVEL_GROUP: Record<ListName, Group> = { Reserved: 'booked', Confirmed: 'confirmed', Assigned: 'planned', Shortlisted: 'considering' }
+export const GROUPS: { id: Group; label: ListName }[] = [
+  { id: 'booked', label: 'Reserved' },
+  { id: 'confirmed', label: 'Confirmed' },
+  { id: 'planned', label: 'Assigned' },
+  { id: 'considering', label: 'Shortlisted' },
 ]
 export const ALL_GROUPS: Group[] = GROUPS.map(g => g.id)
 
 export function groupOf(item: TripItem): Group | null {
-  return GROUPS.find(g => g.statuses.includes(item.status ?? ''))?.id ?? null
+  const level = listName(item)
+  return level ? LEVEL_GROUP[level] : null
 }
 
 /** A gap worked out from her own dates. A fact, never written as a task. */
@@ -78,7 +84,7 @@ export interface TripPlan {
   /** Everything still to book, across the trip (Reservation Pending). */
   toBook: TripItem[]
   gaps: Gap[]
-  counts: { booked: number; planned: number; toBook: number; considering: number }
+  counts: { booked: number; confirmed: number; planned: number; toBook: number; considering: number }
 }
 
 function addDay(date: string, n: number): string {
@@ -192,7 +198,8 @@ export function buildPlan(trip: Trip, legs: TripLeg[], items: TripItem[]): TripP
       (a.assignedToDate ?? a.date ?? '').localeCompare(b.assignedToDate ?? b.date ?? '') || byName(a, b)),
     gaps: days.flatMap(d => d.gaps),
     counts: {
-      booked: live.filter(i => i.status === 'Confirmed').length,
+      booked: live.filter(i => groupOf(i) === 'booked').length,
+      confirmed: live.filter(i => groupOf(i) === 'confirmed').length,
       planned: live.filter(i => i.status === 'Assigned' || i.status === 'Reservation Pending').length,
       toBook: live.filter(i => i.status === 'Reservation Pending').length,
       considering: live.filter(isConsidering).length,

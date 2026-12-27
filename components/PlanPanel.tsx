@@ -25,6 +25,9 @@ export const STATUS_DOT: Record<string, string> = {
   Researching: '#8E8E93',
 }
 
+// Confirmed with no reservation: her "have to go that day" level.
+const CONFIRMED_DOT = '#5AC8FA'
+
 export type Section = 'summary' | 'todo' | 'coverage' | 'days'
 
 function shortDate(d: string | null): string {
@@ -135,9 +138,10 @@ function TripView({ plan, tasks, legsError, onSelectDate, selected, onSelect, hi
       <section>
         <Heading id="summary" title="Where it stands" hidden={hidden} onToggle={onToggleSection} />
         {!hidden.has('summary') && (
-          <div className="mt-1 grid grid-cols-3 gap-1.5">
+          <div className="mt-1 grid grid-cols-4 gap-1.5">
             {([
               ['booked', 'Reserved', plan.counts.booked, STATUS_DOT.Confirmed],
+              ['confirmed', 'Confirmed', plan.counts.confirmed, CONFIRMED_DOT],
               ['planned', 'Assigned', plan.counts.planned, STATUS_DOT.Assigned],
               ['considering', 'Shortlisted', plan.counts.considering, STATUS_DOT.Shortlisted],
             ] as [Group, string, number, string][]).map(([id, label, n, color]) => {
@@ -269,15 +273,15 @@ function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showCon
         <button onClick={() => onSelect(day.hotel!)} className="block w-full rounded-lg border border-blue-400/30 bg-blue-400/10 px-3 py-2 text-left">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">Sleeping tonight</p>
           <p className="text-sm font-semibold text-white">{day.hotel.name}</p>
-          <p className="text-[11px] text-white/45">{listName(day.hotel.status) ?? day.hotel.status}{day.hotel.confirmationNumber ? ` - ${day.hotel.confirmationNumber}` : ''}</p>
+          <p className="text-[11px] text-white/45">{listName(day.hotel) ?? day.hotel.status}{day.hotel.confirmationNumber ? ` - ${day.hotel.confirmationNumber}` : ''}</p>
         </button>
       )}
 
       <section>
-        <p className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">Reserved and Assigned</p>
+        <p className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">Reserved, Confirmed and Assigned</p>
         {committed.filter(c => c.item.type !== 'Hotel').map(({ item, time }) => (
           <ItemRow key={item.id} item={item} number={numbers.get(item.id)} selected={selected?.id === item.id} onSelect={onSelect}
-            sub={[time.label, item.type, listName(item.status), item.status === 'Reservation Pending' ? 'requested' : null].filter(Boolean).join(' - ')}
+            sub={[time.label, item.type, listName(item), item.status === 'Reservation Pending' ? 'requested' : null].filter(Boolean).join(' - ')}
             move={<ListMove item={item} day={day.date} passcode={passcode} onSaved={onMoved} />} />
         ))}
         {committed.filter(c => c.item.type !== 'Hotel').length === 0 && (() => {
@@ -311,11 +315,13 @@ function DayView({ plan, day, numbers, onSelectDate, selected, onSelect, showCon
 // ---------------------------------------------------------------------------
 // Status editor. Her click is her word: this is how a candidate becomes a plan.
 
-const CHOICES: { status: EditableStatus; label: string }[] = [
-  { status: 'Shortlisted', label: 'Shortlisted' },
-  { status: 'Assigned', label: 'Assigned' },
-  { status: 'Confirmed', label: 'Reserved' },
-  { status: 'Cancelled', label: 'Drop' },
+// Confirmed and Reserved are both status Confirmed; Reserved ticks Reservation Made.
+const CHOICES: { key: string; status: EditableStatus; made?: boolean; label: string }[] = [
+  { key: 'Shortlisted', status: 'Shortlisted', label: 'Shortlisted' },
+  { key: 'Assigned', status: 'Assigned', label: 'Assigned' },
+  { key: 'Confirmed', status: 'Confirmed', made: false, label: 'Confirmed' },
+  { key: 'Reserved', status: 'Confirmed', made: true, label: 'Reserved' },
+  { key: 'Cancelled', status: 'Cancelled', label: 'Drop' },
 ]
 const DATED = new Set(['Assigned', 'Reservation Pending', 'Confirmed'])
 
@@ -332,6 +338,7 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
   compact?: boolean
 }) {
   const [status, setStatus] = useState<EditableStatus>((item.status as EditableStatus | null) ?? 'Shortlisted')
+  const [made, setMade] = useState(item.reservationMade)
   const [date, setDate] = useState(item.assignedToDate ?? item.date ?? defaultDate ?? dates[0] ?? '')
   const [endDate, setEndDate] = useState(item.assignedToDateEnd ?? item.dateEnd ?? '')
   const [time, setTime] = useState(item.timeText)
@@ -350,7 +357,7 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
       if (isHotel && endDate) body.endDate = endDate
       body.time = time
     }
-    if (status === 'Confirmed') { body.confirmationNumber = confirmation; body.bookedVia = bookedVia }
+    if (status === 'Confirmed') { body.reservationMade = made; body.confirmationNumber = confirmation; body.bookedVia = bookedVia }
     try {
       const res = await fetch(`/api/trip-items/${item.id.replace(/-/g, '')}`, {
         method: 'PATCH',
@@ -372,7 +379,7 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
       {!compact && <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-white">{item.name}</p>
-          <p className="text-[11px] text-white/40">{[item.type, item.legCity, listName(item.status)].filter(Boolean).join(' - ')}</p>
+          <p className="text-[11px] text-white/40">{[item.type, item.legCity, listName(item)].filter(Boolean).join(' - ')}</p>
         </div>
         <a href={item.url} target="_blank" rel="noreferrer" className="flex-shrink-0 text-[11px] text-amber-400 hover:underline">Notion</a>
         <button onClick={onClose} className="flex-shrink-0 text-xs text-white/40 hover:text-white" aria-label="Close">✕</button>
@@ -381,8 +388,8 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
 
       <div className="flex flex-wrap gap-1">
         {CHOICES.map(c => (
-          <button key={c.status} onClick={() => setStatus(c.status)}
-            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${status === c.status || (c.status === 'Shortlisted' && status === 'Researching') ? 'border-amber-400 bg-amber-400 text-gray-950' : 'border-white/15 text-white/70 hover:bg-white/5'}`}>
+          <button key={c.key} onClick={() => { setStatus(c.status); if (c.made !== undefined) setMade(c.made) }}
+            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${(status === c.status && (c.made === undefined || c.made === made)) || (c.status === 'Shortlisted' && status === 'Researching') ? 'border-amber-400 bg-amber-400 text-gray-950' : 'border-white/15 text-white/70 hover:bg-white/5'}`}>
             {c.label}
           </button>
         ))}
@@ -413,7 +420,7 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
         </div>
       )}
 
-      {status === 'Confirmed' && (
+      {status === 'Confirmed' && made && (
         <div className="grid grid-cols-2 gap-2">
           <input value={confirmation} onChange={e => setConfirmation(e.target.value)} placeholder="Confirmation #" className={field} />
           <input value={bookedVia} onChange={e => setBookedVia(e.target.value)} placeholder="Booked via" className={field} />
@@ -434,13 +441,13 @@ export function StatusEditor({ item, dates, defaultDate, passcode, onSaved, onCl
 // small drop down next to assigned", and three choices instead of four.
 // Day and time show for anything with a day; Save appears once something changes.
 
-type Choice = 'idea' | 'planned' | 'booked'
-const CHOICE_STATUS: Record<Choice, EditableStatus> = { idea: 'Shortlisted', planned: 'Assigned', booked: 'Confirmed' }
-const CHOICE_COLOR: Record<Choice, string> = { idea: '#eab308', planned: '#3B82F6', booked: '#22c55e' }
+type Choice = 'idea' | 'planned' | 'confirmed' | 'booked'
+const CHOICE_STATUS: Record<Choice, EditableStatus> = { idea: 'Shortlisted', planned: 'Assigned', confirmed: 'Confirmed', booked: 'Confirmed' }
+const CHOICE_COLOR: Record<Choice, string> = { idea: '#eab308', planned: '#3B82F6', confirmed: '#0891b2', booked: '#22c55e' }
 
-function choiceOf(status: string | null): Choice {
-  if (status === 'Confirmed') return 'booked'
-  if (status === 'Assigned' || status === 'Reservation Pending') return 'planned'
+function choiceOf(item: TripItem): Choice {
+  if (item.status === 'Confirmed') return item.reservationMade ? 'booked' : 'confirmed'
+  if (item.status === 'Assigned' || item.status === 'Reservation Pending') return 'planned'
   return 'idea'
 }
 
@@ -451,7 +458,7 @@ export function StatusControl({ item, dates, defaultDate, passcode, onSaved }: {
   passcode: string
   onSaved: (item: TripItem) => void
 }) {
-  const start = choiceOf(item.status)
+  const start = choiceOf(item)
   const startDate = item.assignedToDate ?? item.date ?? ''
   const [choice, setChoice] = useState<Choice>(start)
   const [date, setDate] = useState(startDate || defaultDate || dates[0] || '')
@@ -469,6 +476,7 @@ export function StatusControl({ item, dates, defaultDate, passcode, onSaved }: {
   async function send(status: EditableStatus) {
     setBusy(true); setError(null)
     const body: Record<string, unknown> = { status }
+    if (status === 'Confirmed') body.reservationMade = choice === 'booked'
     if (status === 'Assigned' || status === 'Confirmed') {
       body.date = date
       if (isHotel && endDate) body.endDate = endDate
@@ -505,6 +513,7 @@ export function StatusControl({ item, dates, defaultDate, passcode, onSaved }: {
       >
         <option value="idea">Shortlisted</option>
         <option value="planned">Assigned</option>
+        <option value="confirmed">Confirmed</option>
         <option value="booked">Reserved</option>
       </select>
       {(dirty || dated) && (

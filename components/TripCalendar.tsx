@@ -131,7 +131,7 @@ function EventChip({ planned, active, onClick }: { planned: PlannedItem; active:
   return (
     <button
       onClick={onClick}
-      title={`${item.name} - ${listName(item.status) ?? item.status ?? ''}`}
+      title={`${item.name} - ${listName(item) ?? item.status ?? ''}`}
       className={`block w-full rounded-md border-l-[3px] px-1.5 py-1 text-left transition-colors ${active ? 'bg-white/20' : 'bg-white/5 hover:bg-white/10'}`}
       style={{ borderLeftColor: color }}
     >
