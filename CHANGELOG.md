@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-12-27
+
+- `11:50am` **Reopening from the phone widget goes back to the last view** - Elisa: "it does not come back. ewhen i use the portal widget to open". The front address was sent to the last page only on the first load of a browser tab; Safari loads a widget link in the tab it already has, so she got the trip list, and the list was then saved as the last page. Now every load of the front address goes to the page open last, in any tab. Leaving by the Trips link still reopens on the trip list. A saved page that no longer opens (a deleted trip, no signal) shows the trip list on the next open instead of looping. The offline page's Trips link always shows the list.
+
 ## 2026-12-26
 
 - `10:41am` **The app reopens where it was left** - Elisa: "keep the last view i had open every time i open the app so it doesnt reset me to 'vienna' but it keeps what i was looking at". Opening the app at its front address goes to the page open last (a trip or Elisa's Map; the trip list if that was last). A trip page opened from its card, or from /today, comes back on the same tab, day, filters, search and map position. Saved per browser. A link that names a view still opens that view; "Trips" still opens the trip list; Reset view still returns the default. Elisa's Map still opens on LA. Shared map: it now reports its zoom with its centre; Around Town draws the same. The phone app is unchanged.

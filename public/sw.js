@@ -19,7 +19,7 @@ a{color:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.15)}
 <body><main>
 <h1>No connection</h1>
 <p>Not saved on this device. Open it once with signal.</p>
-<button onclick="location.reload()">Try again</button><a href="/">Trips</a>
+<button onclick="location.reload()">Try again</button><a href="/?trips">Trips</a>
 </main></body>
 </html>`
 
