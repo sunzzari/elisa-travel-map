@@ -64,6 +64,7 @@ export function parseTripItem(page: any, tripUrl: string): TripItem {
     bookedVia: getText(page.properties['Booked Via']),
     reservationRequired: getCheckbox(page.properties['Reservation Required']),
     reservationMade: getCheckbox(page.properties['Reservation Made']),
+    visitedOn: getDateStart(page.properties['Visited On'])?.slice(0, 10) ?? null,
     // A saved pin is the item's location; geocodeItem only fills the rest.
     ...(saved.coordinates ? { coordinates: saved.coordinates } : {}),
     ...(saved.branches.length ? { branches: saved.branches } : {}),

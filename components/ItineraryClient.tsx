@@ -8,7 +8,7 @@ import PlanPanel, { StatusEditor, StatusControl, STATUS_DOT, type Section } from
 import TripCalendar from './TripCalendar'
 import PackingSection from './PackingSection'
 import { usePasscode } from './PlaceEditing'
-import { groupDays, groupLegs, planDay, formatLongDate, todayInZone, isDone, type DayPlan, type PlannedItem } from '@/lib/day'
+import { groupDays, groupLegs, planDay, dayRows, formatLongDate, todayInZone, isDone, type DayPlan, type DayRow } from '@/lib/day'
 import { buildPlan, groupOf, stopNumbers, GROUPS, ALL_GROUPS, type Group } from '@/lib/plan'
 import { haversineKm } from '@/lib/geo'
 import { ADDABLE_TYPES, type AddableType, type Trip, type TripItem, type ItemType, type TripLeg, type TripTask, type PackingItem, type Loaded } from '@/lib/types'
@@ -16,6 +16,7 @@ import type { UserLocation } from '@/lib/geo'
 import { reservationTag, listName, cleanNotes, firstLine, laterLines, clockLabel, type ListName } from '@/lib/row-text'
 import { walkAnchors, walkOrder, walkLabel } from '@/lib/walk'
 import ListMove from './ListMove'
+import VisitedBox, { canBeVisited } from './VisitedBox'
 import { dayFrame } from '@/lib/frame'
 import RememberPage from './RememberPage'
 import { readSavedView, writeSavedView, type Camera } from '@/lib/last-view'
@@ -81,6 +82,7 @@ interface Props {
 // her words: "confirmed in a different color than the rest").
 const LEVEL_COLOUR = { sure: '#16a34a', rest: '#64748b', idea: '#94a3b8' }
 const TRAVEL_TYPES = new Set(['Flight', 'Train', 'Ferry', 'Car Rental'])
+const VISITED_GREY = '#6B7280'
 
 const assignedOrBooked = (item: TripItem) => { const g = groupOf(item); return g === 'booked' || g === 'confirmed' || g === 'planned' }
 
@@ -153,6 +155,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   // should be select all. and there should be select all buttons." Before, an
   // empty selection meant "all", so every chip looked off while all showed.
   const [hiddenTypes, setHiddenTypes] = useState<Set<ItemType>>(new Set())
+  const [hideVisited, setHideVisited] = useState(false)
   const [selected, setSelected] = useState<TripItem | null>(null)
 
   // Ask-about-this-trip. Answers come from her own items only.
@@ -223,9 +226,10 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   const passesTypeLegSearch = useCallback((i: TripItem) => (
     !hiddenTypes.has((i.type ?? 'Other') as ItemType) &&
     !hiddenLegs.has(i.legCity) &&
+    !(hideVisited && !!i.visitedOn) &&
     // Name, venue, address, type, leg and notes.
     (!q || [i.name, i.venue, i.address, i.type ?? '', i.legCity, shownNotes.get(i.id) ?? ''].some(f => f.toLowerCase().includes(q)))
-  ), [hiddenTypes, hiddenLegs, q, shownNotes])
+  ), [hiddenTypes, hiddenLegs, hideVisited, q, shownNotes])
 
   // Near me is kept apart from the rest because it judges an item by WHERE it
   // is: an item with no pin has no distance, so this is the one filter that can
@@ -304,6 +308,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   const [colourBy, setColourBy] = useState<'day' | 'type' | 'level'>('day')
   const [resets, setResets] = useState(0)
   const [preview, setPreview] = useState<LookedUp | null>(null)
+  const [previewDay, setPreviewDay] = useState<string | null>(null)
   const [lookup, setLookup] = useState<{ for: string; busy: boolean; matches: LookedUp[]; note: string | null } | null>(null)
 
   const legs = useMemo(
@@ -354,6 +359,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (sq) setQuery(sq)
     const c = params.get('colour')
     if (c === 'type' || c === 'level') setColourBy(c)
+    if (params.get('visited') === 'hide') setHideVisited(true)
     setHydrated(true)
   }, [])
 
@@ -370,10 +376,11 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     if (hiddenLegs.size) params.set('hideLegs', join(hiddenLegs))
     if (query.trim()) params.set('q', query.trim())
     if (colourBy !== 'day') params.set('colour', colourBy)
+    if (hideVisited) params.set('visited', 'hide')
     window.history.replaceState(null, '', `${window.location.pathname}?${params}`)
     savedView.current = { ...savedView.current, query: params.toString() }
     writeSavedView(trip.id, savedView.current)
-  }, [hydrated, view, showCalendar, selectedDate, groups, hidden, hiddenTypes, hiddenLegs, query, colourBy, trip.id])
+  }, [hydrated, view, showCalendar, selectedDate, groups, hidden, hiddenTypes, hiddenLegs, query, colourBy, hideVisited, trip.id])
 
   const onMapIdle = useCallback((c: Camera) => {
     if (!hydrated) return
@@ -461,6 +468,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   const pinStyle = useCallback((item: TripItem): MarkerStyle => {
     if (item.id === PREVIEW_ID) return { bg: '#ffffff', border: '#f59e0b', glyph: '?', ring: '3px dashed', size: 34 }
     const base = view !== 'trip' ? planStyle(item) : markerStyle(item)
+    if (item.visitedOn) return { ...base, bg: VISITED_GREY, border: '#d1d5db', glyph: '\u2713', opacity: 0.55 }
     if (colourBy === 'level') {
       const g = groupOf(item)
       if (g === 'booked' || g === 'confirmed') return { ...base, bg: LEVEL_COLOUR.sure, border: '#ffffff', opacity: 1 }
@@ -503,6 +511,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   }
 
   function showPreview(place: LookedUp) {
+    setPreviewDay(selectedDate && plan.days.some(d => d.date === selectedDate) ? selectedDate : null)
     setPreview(place); setLookup(null); setQuery(''); setSearchOpen(false); setPhoneSearch(false)
     setSelectedDate(null); setSelected(null)
   }
@@ -578,24 +587,29 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
     q || 'nosearch',
     matchedIds.join(',') || 'noask',
     preview ? `${preview.lat},${preview.lng}` : 'nolookup',
+    hideVisited ? 'novisited' : 'visited',
     resets,
   ].join('|')
 
   const isDefaultView =
     !selectedDate && !calendarOn && !q && !preview && nearMe === 'off' && colourBy === 'day' && matchedIds.length === 0 &&
-    groups.size === ALL_GROUPS.length && !hidden.size && !hiddenTypes.size && !hiddenLegs.size
+    groups.size === ALL_GROUPS.length && !hidden.size && !hiddenTypes.size && !hiddenLegs.size && !hideVisited
 
   const onMoved = useCallback((item: TripItem) => {
     setSaved(prev => ({ ...prev, [item.id]: item }))
     setSelected(null)
   }, [])
+  const onVisited = useCallback((item: TripItem) => setSaved(prev => ({ ...prev, [item.id]: item })), [])
+  const visitedCount = useMemo(() => liveItems.filter(i => i.visitedOn).length, [liveItems])
+  // A tick is recorded against the picked day once it has come, otherwise today.
+  const visitDay = effectiveSelected && !byLeg && effectiveSelected <= today ? effectiveSelected : today
 
   // Everything the page opens with, except the Plan / Trip tab she is on.
   function resetView() {
     setSelectedDate(null); setCalendarOn(false); setSelected(null)
     setGroups(new Set(ALL_GROUPS)); setHidden(new Set()); setHiddenTypes(new Set()); setHiddenLegs(new Set())
     setQuery(''); setSearchOpen(false); setPhoneSearch(false); setLookup(null); setPreview(null)
-    setNearMe('off'); setUserLocation(null); setColourBy('day')
+    setNearMe('off'); setUserLocation(null); setColourBy('day'); setHideVisited(false)
     setAskOpen(false); setMatchedIds([]); setAnswer(null); setAskError(null)
     setResets(n => n + 1)
   }
@@ -936,27 +950,15 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
           // A check box per level (her words, 2026-12-27: "it should be easily
           // toggleable with check marks"). Off is unmistakable: empty box,
           // struck through and dimmed, with "hidden". Every level starts on.
-          return (
-            <button
-              key={id}
-              onClick={() => toggleGroup(id)}
-              aria-pressed={on}
-              className={`flex flex-shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
-                on ? 'border-white bg-white text-gray-950' : 'border-dashed border-white/25 text-white/40'
-              }`}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" data-check={on ? 'on' : 'off'}>
-                <rect x="1" y="1" width="12" height="12" rx="3" fill={on ? '#111827' : 'none'} stroke={on ? '#111827' : 'currentColor'} strokeWidth="1.5" />
-                {on && <path d="M4 7.2l2 2L10 5" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
-              </svg>
-              <span className={on ? '' : 'line-through'}>{label}</span> <span className="opacity-60">{on ? `${count} shown` : 'hidden'}</span>
-            </button>
-          )
+          return <CheckChip key={id} on={on} label={label} count={count} onClick={() => toggleGroup(id)} />
         })}
         <SelectAll
           active={groups.size !== ALL_GROUPS.length}
           onClick={() => { setGroups(new Set(ALL_GROUPS)); setSelected(null) }}
         />
+        {visitedCount > 0 && (
+          <CheckChip on={!hideVisited} label="Visited" count={visitedCount} name="visited" onClick={() => { setHideVisited(v => !v); setSelected(null) }} />
+        )}
         {unassignedByType.map(({ type, count }) => {
           const on = unassignedOnly(type)
           return (
@@ -1088,10 +1090,13 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
                 place={preview}
                 tripId={trip.id}
                 cities={legs}
+                days={plan.days.map(d => d.date)}
+                defaultDay={previewDay}
                 passcode={passcode}
                 onSaved={item => {
                   setAdded(prev => [...prev.filter(a => a.id !== item.id), item])
                   setPreview(null)
+                  if (item.assignedToDate) setSelectedDate(item.assignedToDate)
                   setSelected(item)
                 }}
                 onRemove={() => { setPreview(null); setSelected(null) }}
@@ -1112,6 +1117,10 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
                 }}
               />
             ) : undefined}
+            popupFooter={item => {
+              const live = items.find(i => i.id === item.id)
+              return live && canBeVisited(live) ? <VisitedBox key={live.id} item={live} day={visitDay} passcode={passcode} onSaved={onVisited} light /> : null
+            }}
           />
           <div className="absolute left-4 top-4 z-10 flex flex-col items-start gap-1" data-colour={colourShown}>
             <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-gray-900/80 p-1 text-xs backdrop-blur-md">
@@ -1231,7 +1240,7 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
               </p>
             </>
           ) : visiblePlans.map(plan => (
-            <DaySection key={plan.dateString} plan={plan} onSelect={setSelected} selected={selected} today={today} matches={matches} byLeg={byLeg} picked={effectiveSelected !== null} colour={colourByDay ? dayColour(plan.dateString) : undefined} passcode={passcode} onMoved={onMoved} />
+            <DaySection key={plan.dateString} plan={plan} onSelect={setSelected} selected={selected} today={today} matches={matches} byLeg={byLeg} picked={effectiveSelected !== null} colour={colourByDay ? dayColour(plan.dateString) : undefined} passcode={passcode} onMoved={onMoved} visitDay={visitDay} onVisited={onVisited} />
           ))}
 
           <UnmappedList
@@ -1255,10 +1264,12 @@ export default function ItineraryClient({ trip, items: loadedItems, legs: legRow
   )
 }
 
-function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
+function PreviewPanel({ place, tripId, cities, days, defaultDay, passcode, onSaved, onRemove }: {
   place: LookedUp
   tripId: string
   cities: string[]
+  days: string[]
+  defaultDay: string | null
   passcode: string
   onSaved: (item: TripItem) => void
   onRemove: () => void
@@ -1266,6 +1277,8 @@ function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
   const [name, setName] = useState(place.name)
   const [type, setType] = useState<AddableType | ''>('')
   const [city, setCity] = useState(cities.length === 1 ? cities[0] : '')
+  const [day, setDay] = useState(defaultDay && days.includes(defaultDay) ? defaultDay : '')
+  const [time, setTime] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ready = !!name.trim() && !!type && (cities.length <= 1 || !!city)
@@ -1276,7 +1289,7 @@ function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
       const res = await fetch('/api/trip-items', {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(passcode ? { 'x-edit-passcode': passcode } : {}) },
-        body: JSON.stringify({ tripId, name: name.trim(), type, address: place.address, lat: place.lat, lng: place.lng, legCity: city }),
+        body: JSON.stringify({ tripId, name: name.trim(), type, address: place.address, lat: place.lat, lng: place.lng, legCity: city, ...(day ? { date: day, time: time.trim() } : {}) }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setError(json.error ?? `Save failed (${res.status})`); return }
@@ -1288,12 +1301,9 @@ function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
     }
   }
 
-  const input: React.CSSProperties = { fontSize: 12, padding: '4px 6px', border: '1px solid #e5e7eb', borderRadius: 6, background: '#fff', color: '#111', minWidth: 0 }
+  const input: React.CSSProperties = { fontSize: 12, padding: '2px 6px', border: '1px solid #e5e7eb', borderRadius: 6, background: '#fff', color: '#111', minWidth: 0 }
   return (
-    <div style={{ width: '100%', display: 'grid', gap: 6 }}>
-      <span style={{ justifySelf: 'start', fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 12, background: '#fef3c7', color: '#92400e' }}>
-        Not saved
-      </span>
+    <div style={{ width: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4 }}>
       <input value={name} onChange={e => setName(e.target.value)} placeholder="Name" aria-label="Name" style={input} />
       <div style={{ display: 'flex', gap: 6 }}>
         <select value={type} onChange={e => setType(e.target.value as AddableType)} aria-label="Type" style={{ ...input, flex: 1 }}>
@@ -1307,15 +1317,27 @@ function PreviewPanel({ place, tripId, cities, passcode, onSaved, onRemove }: {
           </select>
         )}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      {days.length > 0 && (
+        <div style={{ display: 'flex', gap: 6 }}>
+          <select value={day} onChange={e => setDay(e.target.value)} aria-label="Day" style={{ ...input, flex: 1 }}>
+            <option value="">No day (Shortlisted)</option>
+            {days.map(d => <option key={d} value={d}>{formatLongDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}</option>)}
+          </select>
+          {day && <input value={time} onChange={e => setTime(e.target.value)} placeholder="Time" aria-label="Time" style={{ ...input, flex: 1 }} />}
+        </div>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <button onClick={save} disabled={busy || !ready}
-          style={{ fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 6, border: 'none', background: '#111827', color: '#fff', cursor: ready ? 'pointer' : 'default', opacity: busy || !ready ? 0.5 : 1 }}>
-          {busy ? 'Saving...' : 'Save to trip'}
+          style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', padding: '5px 8px', borderRadius: 6, border: 'none', background: '#111827', color: '#fff', cursor: ready ? 'pointer' : 'default', opacity: busy || !ready ? 0.5 : 1 }}>
+          {busy ? 'Saving...' : day ? `Save to ${formatLongDate(day, { month: 'short', day: 'numeric' })}` : 'Save to trip'}
         </button>
         <button onClick={onRemove} disabled={busy}
-          style={{ fontSize: 11, color: '#6b7280', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', padding: '2px 4px' }}>
+          style={{ fontSize: 11, color: '#6b7280', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline', padding: '2px' }}>
           Remove
         </button>
+        <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap', fontSize: 11, fontWeight: 600, padding: '2px 6px', borderRadius: 12, background: '#fef3c7', color: '#92400e' }}>
+          Not saved
+        </span>
       </div>
       {error && <div style={{ fontSize: 11, color: '#dc2626' }}>{error}</div>}
     </div>
@@ -1355,7 +1377,23 @@ function Details({ item }: { item: TripItem }) {
   )
 }
 
-function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, colour, passcode, onMoved }: {
+const LEVEL_DOT: Record<ListName, string> = { Reserved: '#22c55e', Confirmed: '#2dd4bf', Assigned: '#3b82f6', Shortlisted: '#eab308' }
+
+function LevelKey() {
+  return (
+    <div className="flex gap-3.5 pb-1" aria-hidden="true" data-key="day-levels">
+      {(['Reserved', 'Confirmed', 'Assigned'] as ListName[]).map(list => (
+        <span key={list} className={`flex items-center gap-1.5 text-[10px] uppercase tracking-wider ${list === 'Reserved' ? 'font-bold text-white' : list === 'Assigned' ? 'text-white/60' : 'text-white'}`}>
+          <span className="h-[7px] w-[7px] rounded-full" style={{ background: LEVEL_DOT[list] }} />{list}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+const shortDay = (date: string) => formatLongDate(date, { month: 'short', day: 'numeric' })
+
+function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, colour, passcode, onMoved, visitDay, onVisited }: {
   plan: DayPlan
   selected: TripItem | null
   onSelect: (i: TripItem | null) => void
@@ -1366,15 +1404,15 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, c
   colour?: string
   passcode: string
   onMoved: (item: TripItem) => void
+  visitDay: string
+  onVisited: (item: TripItem) => void
 }) {
   // A booked hotel has its own card; as a row it would repeat every night.
-  const isRow = (p: PlannedItem) => matches(p.item) && (byLeg || p.item.type !== 'Hotel')
-  const timeline = plan.timeline.filter(isRow)
-  const anytime = plan.anytime.filter(isRow)
+  const rows = dayRows([...plan.timeline, ...plan.anytime].filter(p => matches(p.item) && (byLeg || p.item.type !== 'Hotel')))
   const options = plan.options.filter(matches)
   const needsBooking = plan.needsBooking.filter(matches)
   const hotels = byLeg ? [] : [...plan.timeline, ...plan.anytime].filter(p => p.item.type === 'Hotel' && matches(p.item))
-  const filtered = timeline.length === 0 && anytime.length === 0 && options.length === 0 && hotels.length === 0
+  const filtered = rows.length === 0 && options.length === 0 && hotels.length === 0
   const optionTypes = TYPE_ORDER.filter(t => options.some(i => (i.type ?? 'Other') === t))
   // A picked day lists its shortlisted places nearest first from its Reserved
   // stops (else that night's hotel).
@@ -1426,17 +1464,14 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, c
         )
       })}
 
-      {timeline.length === 0 && anytime.length === 0 && !byLeg && (
+      {rows.length === 0 && !byLeg && (
         <p className="text-sm text-white/40">
           {filtered ? 'Nothing on this day matches the filters.' : 'Nothing scheduled.'}
         </p>
       )}
 
-      <Rows planned={timeline} showTime selected={selected} onSelect={onSelect} today={today} dayDate={plan.dateString} passcode={passcode} onMoved={onMoved} />
-      {anytime.length > 0 && timeline.length > 0 && (
-        <p className="pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-white/35">Anytime today</p>
-      )}
-      <Rows planned={anytime} showTime={timeline.length > 0} selected={selected} onSelect={onSelect} today={today} dayDate={plan.dateString} passcode={passcode} onMoved={onMoved} />
+      {rows.length > 0 && <LevelKey />}
+      <Rows rows={rows} selected={selected} onSelect={onSelect} today={today} dayDate={plan.dateString} passcode={passcode} onMoved={onMoved} visitDay={visitDay} onVisited={onVisited} />
 
       {options.length > 0 && (
         byLeg ? (
@@ -1448,13 +1483,17 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, c
                   const open = selected?.id === item.id
                   return (
                     <div key={item.id} className={`rounded-md px-1.5 ${open ? 'bg-amber-400/10' : 'hover:bg-white/5'}`}>
-                      <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className="flex w-full items-start gap-2.5 py-1.5 text-left">
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium text-white">{item.name}</span>
-                          {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
-                        </span>
-                        <Tag item={item} />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className={`flex min-w-0 flex-1 items-start gap-2.5 py-1.5 text-left ${item.visitedOn ? 'opacity-40' : ''}`}>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-white">{item.name}</span>
+                            {item.visitedOn && <span className="block text-[11px] font-semibold text-white/50">visited {shortDay(item.visitedOn)}</span>}
+                            {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
+                          </span>
+                          <Tag item={item} />
+                        </button>
+                        <VisitedBox item={item} day={visitDay} passcode={passcode} onSaved={onVisited} />
+                      </div>
                       {open && <Details item={item} />}
                     </div>
                   )
@@ -1473,11 +1512,15 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, c
               const walk = walkLabel(w)
               return (
                 <div key={item.id} className={`rounded-md px-1.5 ${open ? 'bg-amber-400/10' : 'hover:bg-white/5'}`}>
-                  <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className="block w-full py-1.5 text-left">
-                    <span className="block text-sm font-medium text-white">{item.name}</span>
-                    <span className="block text-[11px] text-white/45">{[item.type, walk].filter(Boolean).join(' - ')}</span>
-                    {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className={`block min-w-0 flex-1 py-1.5 text-left ${item.visitedOn ? 'opacity-40' : ''}`}>
+                      <span className="block text-sm font-medium text-white">{item.name}</span>
+                      {item.visitedOn && <span className="block text-[11px] font-semibold text-white/50">visited {shortDay(item.visitedOn)}</span>}
+                      <span className="block text-[11px] text-white/45">{[item.type, walk].filter(Boolean).join(' - ')}</span>
+                      {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
+                    </button>
+                    <VisitedBox item={item} day={visitDay} passcode={passcode} onSaved={onVisited} />
+                  </div>
                   <ListMove item={item} day={plan.dateString} passcode={passcode} onSaved={onMoved} />
                   {open && <Details item={item} />}
                 </div>
@@ -1494,45 +1537,79 @@ function DaySection({ plan, selected, onSelect, today, matches, byLeg, picked, c
   )
 }
 
-function Rows({ planned, showTime, selected, onSelect, today, dayDate, passcode, onMoved }: {
-  planned: PlannedItem[]
-  showTime: boolean
+function Rows({ rows, selected, onSelect, today, dayDate, passcode, onMoved, visitDay, onVisited }: {
+  rows: DayRow[]
   selected: TripItem | null
   onSelect: (i: TripItem | null) => void
   today: string
   dayDate: string
   passcode: string
   onMoved: (item: TripItem) => void
+  visitDay: string
+  onVisited: (item: TripItem) => void
 }) {
+  const showTime = rows.some(r => !!r.planned.time.label)
   return (
     <>
-      {planned.map(({ item, time }) => {
+      {rows.map(({ planned: { item, time }, writesTime, note }) => {
+        const list = listName(item) ?? 'Shortlisted'
+        // Reserved and Confirmed stand out by size and weight; an assigned place
+        // reads lighter, and shares its time word with the row above.
+        const settled = item.status === 'Confirmed'
         // Dimmed ONLY when it is Confirmed and its day is finished in the
         // trip's timezone. A plan is not evidence that it happened.
         const done = isDone(dayDate, item.status, today)
+        const visited = !!item.visitedOn
         const open = selected?.id === item.id
         return (
-          <div key={item.id} className={`rounded-md px-1.5 ${open ? 'bg-amber-400/10' : 'hover:bg-white/5'} ${done ? 'opacity-40' : ''}`}>
-            <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className="flex w-full items-start gap-2.5 py-2 text-left">
-              {showTime && (
-                // A rough word renders as the word, dimmer and smaller. It is never
-                // shown as the clock time it was anchored to for sorting.
-                <span className={`w-16 flex-shrink-0 tabular-nums ${time.exact ? 'text-[13px] text-white' : 'pt-0.5 text-[11px] text-white/45'}`}>
-                  {clockLabel(time)}
+          <div key={item.id} data-row={list} className={`rounded-md px-1.5 ${open ? 'bg-amber-400/10' : 'hover:bg-white/5'}`}>
+            <div className="flex items-center gap-1">
+              <button onClick={() => onSelect(open ? null : item)} aria-expanded={open} className={`flex min-w-0 flex-1 items-start gap-2 text-left ${settled ? 'py-2' : 'py-1'} ${done || visited ? 'opacity-40' : ''}`}>
+                {showTime && (
+                  // A rough word renders as the word, never as the clock time
+                  // it was anchored to for sorting.
+                  <span className="w-[62px] flex-shrink-0">
+                    <span className={`block tabular-nums ${settled ? 'text-[13px] text-white/85' : 'pt-0.5 text-[11px] text-white/45'}`}>
+                      {writesTime ? clockLabel(time) || (settled ? '' : 'Any time') : ''}
+                    </span>
+                    {note && <span className="block text-[9px] text-white/40">{note}</span>}
+                  </span>
+                )}
+                <span className={`h-2 w-2 flex-shrink-0 rounded-full ${settled ? 'mt-[9px]' : 'mt-[7px]'}`} style={{ background: visited ? '#9ca3af' : LEVEL_DOT[list] }} />
+                <span className="min-w-0 flex-1">
+                  <span className={`block ${settled ? 'text-[17px] leading-snug text-white' : 'text-sm text-white/75'} ${list === 'Reserved' ? 'font-bold' : 'font-normal'} ${done ? 'line-through decoration-white/30' : ''}`}>{item.name}</span>
+                  {item.visitedOn && <span className="block text-[11px] font-semibold text-white/50">visited {shortDay(item.visitedOn)}</span>}
+                  {item.status === 'Reservation Pending' && <span className="block text-[11px] font-semibold text-orange-300">requested</span>}
+                  {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-1'}`}>{firstLine(item.notes)}</span>}
                 </span>
-              )}
-              <span className="min-w-0 flex-1">
-                <span className={`block text-sm font-medium text-white ${done ? 'line-through decoration-white/30' : ''}`}>{item.name}</span>
-                {firstLine(item.notes) && <span className={`text-xs text-white/50 ${open ? 'block' : 'line-clamp-2'}`}>{firstLine(item.notes)}</span>}
-              </span>
-              <Tag item={item} />
-            </button>
-            <div className={showTime ? 'pl-[4.625rem]' : ''}><ListMove item={item} day={dayDate} passcode={passcode} onSaved={onMoved} /></div>
-            {open && <div className={showTime ? 'pl-[4.625rem]' : ''}><Details item={item} /></div>}
+              </button>
+              <VisitedBox item={item} day={visitDay} passcode={passcode} onSaved={onVisited} />
+            </div>
+            <div className={showTime ? 'pl-[4.875rem]' : 'pl-4'}><ListMove item={item} day={dayDate} passcode={passcode} onSaved={onMoved} /></div>
+            {open && <div className={showTime ? 'pl-[4.875rem]' : 'pl-4'}><Details item={item} /></div>}
           </div>
         )
       })}
     </>
+  )
+}
+
+function CheckChip({ on, label, count, onClick, name }: { on: boolean; label: string; count: number; onClick: () => void; name?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      data-chip={name}
+      className={`flex flex-shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+        on ? 'border-white bg-white text-gray-950' : 'border-dashed border-white/25 text-white/40'
+      }`}
+    >
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" data-check={on ? 'on' : 'off'}>
+        <rect x="1" y="1" width="12" height="12" rx="3" fill={on ? '#111827' : 'none'} stroke={on ? '#111827' : 'currentColor'} strokeWidth="1.5" />
+        {on && <path d="M4 7.2l2 2L10 5" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+      </svg>
+      <span className={on ? '' : 'line-through'}>{label}</span> <span className="opacity-60">{on ? `${count} shown` : 'hidden'}</span>
+    </button>
   )
 }
 

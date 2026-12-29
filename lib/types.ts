@@ -60,6 +60,8 @@ export interface TripItem {
   bookedVia: string
   reservationRequired: boolean
   reservationMade: boolean
+  /** Notion `Visited On`, yyyy-MM-dd in the trip's time zone. Null is not visited. */
+  visitedOn?: string | null
   coordinates?: Coordinates
   /** A chain's other branches, each drawn as its own pin that opens this item. */
   branches?: BranchPin[]

@@ -165,6 +165,38 @@ export function needsBooking(item: TripItem): boolean {
   return item.status === 'Reservation Pending'
 }
 
+export interface DayRow {
+  planned: PlannedItem
+  /** False where the row above already carries the same time word. */
+  writesTime: boolean
+  /** Under the time word of the first of several assigned places that share it. */
+  note: string | null
+}
+
+/**
+ * The day as the Sunzzari Travel widget lists it: one list in time order, a
+ * time word written once for the assigned places that share it. Twin of
+ * TravelWidgetSync.widgetOrder and TripTodayView.dayRows in sunzzari-app; the
+ * two must stay identical.
+ */
+export function dayRows(stops: PlannedItem[]): DayRow[] {
+  const beforeEvening = 17 * 60 - 1
+  const key = (p: PlannedItem) => {
+    const word = (p.time.label ?? '').toLowerCase()
+    const daytime = p.time.anytime && (word.includes('daytime') || word.includes('day time') || word.includes('during the day'))
+    return daytime ? beforeEvening : p.time.sortKey
+  }
+  const ordered = stops.map((p, i) => ({ p, i })).sort((a, b) => key(a.p) - key(b.p) || a.i - b.i).map(x => x.p)
+  const slot = (p: PlannedItem) => (p.item.status === 'Confirmed' ? null : (p.time.label ?? '').toLowerCase())
+  return ordered.map((planned, index) => {
+    const k = slot(planned)
+    if (k === null) return { planned, writesTime: true, note: null }
+    const follows = index > 0 && slot(ordered[index - 1]) === k
+    const leads = !follows && index + 1 < ordered.length && slot(ordered[index + 1]) === k
+    return { planned, writesTime: !follows, note: leads ? 'possibilities' : null }
+  })
+}
+
 export function planDay(day: DayBundle, allDates: string[]): DayPlan {
   const scheduled = [
     ...day.confirmed,

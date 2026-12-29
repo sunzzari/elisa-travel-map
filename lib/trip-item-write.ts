@@ -163,6 +163,31 @@ export async function applyStatusChange(
   return item
 }
 
+// MARK: - Visited
+
+const TRANSPORT = new Set(['Flight', 'Train', 'Ferry', 'Car Rental'])
+
+/** `{ visitedOn: 'yyyy-MM-dd' }` ticks, `{ visitedOn: null }` clears. Undefined: not a visited change. */
+export function parseVisited(body: any): string | null | undefined {
+  if (!body || !('visitedOn' in body)) return undefined
+  if (body.visitedOn === null) return null
+  if (!isDay(body.visitedOn)) throw new StatusInputError('Visited needs a day')
+  return body.visitedOn
+}
+
+/** Writes only `Visited On`, so a tick never moves a place between levels. */
+export async function applyVisited(notion: Client, target: TripItemPage, day: string | null): Promise<TripItem> {
+  const { page } = target
+  const status = page.properties?.['Status']?.select?.name ?? null
+  const type = page.properties?.['Type']?.select?.name ?? ''
+  if (!status || status === 'Cancelled' || TRANSPORT.has(type)) throw new StatusInputError('This row cannot be ticked Visited')
+  await notion.pages.update({ page_id: page.id, properties: { 'Visited On': { date: day ? { start: day } : null } } })
+  const after: any = await notion.pages.retrieve({ page_id: page.id })
+  const item = parseTripItem(after, page.url)
+  if ((item.visitedOn ?? null) !== day) throw new Error(`Read-back mismatch: Visited On is ${item.visitedOn ?? 'blank'}`)
+  return item
+}
+
 // MARK: - A looked-up place, saved to the trip
 
 
@@ -174,6 +199,9 @@ export interface NewTripItem {
   lat: number
   lng: number
   legCity: string
+  /** Set: saved onto that day as Assigned. Left out: Shortlisted. */
+  date?: string
+  time?: string
 }
 
 export function parseNewTripItem(body: any): NewTripItem {
@@ -187,23 +215,31 @@ export function parseNewTripItem(body: any): NewTripItem {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     throw new StatusInputError('This place has no pin')
   }
+  let date: string | undefined
+  if (body?.date !== undefined && body.date !== null && body.date !== '') {
+    if (!isDay(body.date)) throw new StatusInputError('Pick a day')
+    date = body.date
+  }
+  const time = date ? (optionalText(body, 'time') ?? '').slice(0, 100) : ''
   return {
     tripId, name, type: body.type, lat, lng,
     address: (optionalText(body, 'address') ?? '').slice(0, 500),
     legCity: (optionalText(body, 'legCity') ?? '').slice(0, 100),
+    ...(date ? { date, ...(time ? { time } : {}) } : {}),
   }
 }
 
 /**
  * Elisa, 2026-12-23: "It must not be saved until I tell it to." Only her tap on
- * Save reaches this. The row is Shortlisted, an idea and never a plan. The city
+ * Save reaches this. The row is Shortlisted, an idea and never a plan, unless
+ * she picked a day: then it is Assigned to that day, never Confirmed. The city
  * must be one the trip already uses (legs are a fixed universe), and a name
  * already on the trip is refused, not doubled.
  */
 export async function createTripItem(
   notion: Client,
   place: NewTripItem,
-  trip: { id: string },
+  trip: { id: string; departureDate?: string | null; returnDate?: string | null },
   existing: TripItem[],
   legs: TripLeg[],
 ): Promise<TripItem> {
@@ -216,11 +252,20 @@ export async function createTripItem(
     throw new StatusInputError('Already on this trip')
   }
   const leg = legs.find(l => same(l.name, legCity))
+  if (place.date && trip.departureDate) {
+    const last = trip.returnDate ?? trip.departureDate
+    if (place.date < trip.departureDate || place.date > last) {
+      throw new StatusInputError(`Pick a day inside the trip (${trip.departureDate} to ${last})`)
+    }
+  }
+  const status = place.date ? 'Assigned' : 'Shortlisted'
 
   const properties: Record<string, any> = {
     Name: { title: [{ type: 'text', text: { content: place.name } }] },
     Type: { select: { name: place.type } },
-    Status: { select: { name: 'Shortlisted' } },
+    Status: { select: { name: status } },
+    ...(place.date ? { 'Assigned to Date': { date: { start: place.date } } } : {}),
+    ...(place.date && place.time ? { Time: { rich_text: richText(place.time) } } : {}),
     Trip: { relation: [{ id: trip.id }] },
     'Leg / City': { rich_text: richText(legCity) },
     Address: { rich_text: richText(place.address) },
@@ -230,7 +275,7 @@ export async function createTripItem(
   const page: any = await notion.pages.create({ parent: { database_id: TRIP_ITEMS_DATABASE_ID }, properties })
   const after: any = await notion.pages.retrieve({ page_id: page.id })
   const item = parseTripItem(after, after.url ?? '')
-  if (item.name !== place.name || item.status !== 'Shortlisted' || !item.coordinates) {
+  if (item.name !== place.name || item.status !== status || (item.assignedToDate ?? null) !== (place.date ?? null) || !item.coordinates) {
     throw new Error(`Read-back mismatch: ${item.name}, ${item.status}, pin ${item.coordinates ? 'kept' : 'missing'}`)
   }
   return item

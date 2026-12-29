@@ -167,6 +167,7 @@ function MapContent({
   bubblesTakePinColour = false,
   standsAlone,
   popupExtra,
+  popupFooter,
   popupNotes,
   cards,
   cardSubtitle,
@@ -203,6 +204,8 @@ function MapContent({
   /** Replaces the status pill in a pin's popup. The trip Plan tab puts its
       Idea / Planned / Booked dropdown here, so it works straight from the map. */
   popupExtra?: (item: TripItem) => React.ReactNode
+  /** Beside the Maps button, e.g. the trip's Visited box. */
+  popupFooter?: (item: TripItem) => React.ReactNode
   /** The note line a popup prints. Default: the first 320 characters of Notes. */
   popupNotes?: (item: TripItem) => string
   /** Search results: a small white card on each, skipping any that would land
@@ -810,6 +813,7 @@ function MapContent({
               >
                 Notion →
               </a>}
+              {popupFooter?.(selected)}
             </div>
           </div>
         </InfoWindow>
@@ -836,6 +840,8 @@ interface Props {
   /** Pins that are never grouped into a count bubble. The trip map keeps assigned and booked items out, so they stay visible at any zoom. */
   standsAlone?: (item: TripItem) => boolean
   popupExtra?: (item: TripItem) => React.ReactNode
+  /** Beside the Maps button, e.g. the trip's Visited box. */
+  popupFooter?: (item: TripItem) => React.ReactNode
   /** The note line a popup prints. Default: the first 320 characters of Notes. */
   popupNotes?: (item: TripItem) => string
   cards?: TripItem[]
@@ -844,7 +850,7 @@ interface Props {
   camera?: { lat: number; lng: number; zoom: number } | null
 }
 
-export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, popupNotes, cards, cardSubtitle, onIdle, camera }: Props) {
+export default function TripMap({ items, apiKey, selected, onSelect, userLocation, onRecenterReady, fitKey, styleFor, defaultCenter, fitScopeIds, pinFilter, bubblesTakePinColour, standsAlone, popupExtra, popupFooter, popupNotes, cards, cardSubtitle, onIdle, camera }: Props) {
   const mapped = items.filter(i => i.coordinates)
 
   const center = userLocation ?? (mapped.length > 0
@@ -871,7 +877,7 @@ export default function TripMap({ items, apiKey, selected, onSelect, userLocatio
         clickableIcons={false}
         onClick={() => onSelect(null)}
       >
-        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} popupNotes={popupNotes} cards={cards} cardSubtitle={cardSubtitle} onIdle={onIdle} camera={camera} />
+        <MapContent items={items} selected={selected} onSelect={onSelect} userLocation={userLocation} onRecenterReady={onRecenterReady} fitKey={fitKey} styleFor={styleFor} fitScopeIds={fitScopeIds} pinFilter={pinFilter} bubblesTakePinColour={bubblesTakePinColour} standsAlone={standsAlone} popupExtra={popupExtra} popupFooter={popupFooter} popupNotes={popupNotes} cards={cards} cardSubtitle={cardSubtitle} onIdle={onIdle} camera={camera} />
       </Map>
     </APIProvider>
   )
