@@ -2,6 +2,10 @@
 
 Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2026-12-30
+
+- `9:37am` **Packing page: the 18 new compartments** - Elisa: "i want to assign each item to different compartments" and "Update the app". The pouch menu for a new item offers the master list's 18 compartments, and the filter and group order know them. Liquids, Tech, Staples and Staples Flying can no longer be picked for a new item; trip lists that already use them still group and filter by them.
+
 ## 2026-12-29
 
 - `8:50pm` **Visited, the widget-style day list and saving a place onto a day** - Elisa: "the website should get viisted, widget style day list ... the website should have straight to a day" and "for both i want to be able to filter out already visited". Brought over from the Sunzzari app's trip screen. A Visited box on every place row and in the map popup writes only Notion `Visited On` (the picked day once it has come, otherwise today, in the trip's zone), read back before it shows; the row and its pin grey out and the row says "visited Dec 29". Flights, trains, ferries and car rentals have no box. A Visited switch joins the level switches once a place is ticked: off hides visited rows and pins, and the address and the last view remember it. The Trip tab day list now reads like the Travel widget: one list in time order, a time word written once for the assigned places that share it with "possibilities" under it, Reserved in bold and Reserved and Confirmed larger, a key line in place of the tag on each row. A looked-up place can be saved onto a day: the preview has a Day field that starts on the picked day and a Time field; with a day it is saved Assigned (never Confirmed), with none it is Shortlisted as before. `PATCH /api/trip-items/[id]` takes `{ visitedOn }`; `POST /api/trip-items` takes `date` and `time`. The Sunzzari app reads the same rows, so a tick made here shows there.

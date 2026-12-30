@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Loaded, PackingItem } from '@/lib/types'
-import { POUCHES, isDone, stillToPack, type Packer } from '@/lib/packing'
+import { ALL_POUCHES, POUCHES, isDone, stillToPack, type Packer } from '@/lib/packing'
 
 // The trip's packing list, its own mode beside Plan and Trip (no map).
 // Elisa, 2026-11-08:
@@ -67,7 +67,7 @@ function groupKey(item: PackingItem, by: GroupBy): string {
   return ''
 }
 function groupRank(key: string, by: GroupBy): number {
-  if (by === 'pouch') return key === NO_POUCH ? 99 : (POUCHES.indexOf(key) + 1 || 98)
+  if (by === 'pouch') return key === NO_POUCH ? 99 : (ALL_POUCHES.indexOf(key) + 1 || 98)
   if (by === 'bag') return key === NO_BAG ? 99 : (COMPARTMENT_ORDER.indexOf(key.split(', ')[0]) + 1 || 98)
   return 0
 }
@@ -259,7 +259,7 @@ export default function PackingSection({ packing, passcode, tripId }: { packing:
   const categories = Array.from(new Set(items.map(i => i.category))).sort()
   const compartments = Array.from(new Set(items.flatMap(i => i.compartments)))
     .sort((a, b) => (COMPARTMENT_ORDER.indexOf(a) + 1 || 99) - (COMPARTMENT_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b))
-  const pouches = POUCHES.filter(p => items.some(i => i.pouch === p))
+  const pouches = ALL_POUCHES.filter(p => items.some(i => i.pouch === p))
   const q = prefs.q.trim().toLowerCase()
 
   // Every filter except "still to pack", so a group can say how much of it is left.

@@ -10,8 +10,15 @@ import type { PackingItem } from './types'
 
 export type Packer = 'Elisa' | 'Cathy'
 
-// The Notion `Pouch` select options, in Notion's order (Master and Trip Packing).
-export const POUCHES = ['Liquids', 'Tech', 'Tech Overflow', 'Staples', 'Staples Flying', 'First Aid Staples', 'First Aid All', 'Carry-On Suitcase', 'Snacks']
+// The master list's compartments (Notion `Pouch`), the only ones a new item can take.
+export const POUCHES = [
+  'Always tech', 'Backpack', 'Carry on or checked bag', 'Carry-On Suitcase', 'First Aid All', 'First Aid Staples',
+  'Liquids - always red pouch', 'Liquids - supplement', 'Lives in travel backpack', 'Makeup bag',
+  'Non liquids toiletries - blue pouch', 'Purse', 'Secure docs pouch', 'Snacks', 'Socks & underwear', 'Tech Overflow',
+  'Travel backpack staples pouch', 'Wallet',
+]
+// Trip lists made before 2026-12-30 still carry these.
+export const ALL_POUCHES = [...POUCHES, 'Liquids', 'Tech', 'Staples', 'Staples Flying']
 
 export function stillToPack(item: PackingItem, person: Packer): boolean {
   const own = person === 'Elisa' ? item.elisaPacked : item.cathyPacked
