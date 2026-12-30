@@ -11,7 +11,7 @@ import {
 } from '@vis.gl/react-google-maps'
 import { MarkerClusterer, MarkerUtils, SuperClusterAlgorithm } from '@googlemaps/markerclusterer'
 import type { AlgorithmInput, AlgorithmOutput } from '@googlemaps/markerclusterer'
-import { mapsUrl, haversineKm, formatDistance } from '@/lib/geo'
+import { mapsUrl, copyText, haversineKm, formatDistance } from '@/lib/geo'
 import type { TripItem } from '@/lib/types'
 import { branchId } from '@/lib/saved-pins'
 import { listName } from '@/lib/row-text'
@@ -80,10 +80,29 @@ export function markerStyle(item: TripItem): MarkerStyle {
   }
 }
 
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const field = document.createElement('textarea')
+    field.value = text
+    field.readOnly = true
+    field.style.position = 'fixed'
+    field.style.opacity = '0'
+    document.body.appendChild(field)
+    field.select()
+    field.setSelectionRange(0, text.length)
+    const done = document.execCommand('copy')
+    field.remove()
+    return done
+  }
+}
+
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   async function handleCopy() {
-    await navigator.clipboard.writeText(text)
+    if (!(await writeClipboard(text))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -730,7 +749,7 @@ function MapContent({
               <div style={{ fontFamily: 'var(--font-display), serif', fontWeight: 400, fontSize: 16, color: '#111', flex: 1, lineHeight: 1.3 }}>
                 {selected.name}
               </div>
-              <CopyButton text={[selected.venue || selected.name, selected.legCity].filter(Boolean).join(', ')} />
+              <CopyButton key={selected.id} text={copyText(selected)} />
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>

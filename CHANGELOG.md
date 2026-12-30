@@ -4,6 +4,8 @@ Newest entries at the top. Every push to `master` adds one - see [CONTRIBUTING.m
 
 ## 2026-12-30
 
+- `10:05am` **Copy on a map entry copies the place** - Elisa: "the "copy" function is broken on both for the map entries". It copied Notion's Provider / Venue field plus the city, so a train copied as "ÖBB, Salzburg". It now copies the name and street address (the city when there is no address), the same text Open in Maps searches for. When a browser refuses the clipboard, the button now uses the older copy method instead of doing nothing. The one map, so trips and Around Town both change. The Sunzzari app has the same fix in `TripItem.copyText`.
+
 - `9:37am` **Packing page: the 18 new compartments** - Elisa: "i want to assign each item to different compartments" and "Update the app". The pouch menu for a new item offers the master list's 18 compartments, and the filter and group order know them. Liquids, Tech, Staples and Staples Flying can no longer be picked for a new item; trip lists that already use them still group and filter by them.
 
 ## 2026-12-29

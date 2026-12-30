@@ -38,6 +38,10 @@ function placeQuery(item: TripItem): string | null {
   return [name, item.address || item.legCity].filter(Boolean).join(', ')
 }
 
+export function copyText(item: TripItem): string {
+  return placeQuery(item) ?? [item.name, item.address || item.legCity].filter(Boolean).join(', ')
+}
+
 export function mapsUrl(item: TripItem, origin?: UserLocation | null): string {
   const query = placeQuery(item)
   const pin = item.coordinates ? `${item.coordinates.lat},${item.coordinates.lng}` : null
